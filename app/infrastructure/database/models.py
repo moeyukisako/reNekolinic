@@ -1,0 +1,133 @@
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Identity, Index, Numeric, String, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.infrastructure.database.base import Base, MutableRecordMixin
+
+
+class User(MutableRecordMixin, Base):
+    __tablename__ = "users"
+    username: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    real_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
+    __table_args__ = (CheckConstraint("role IN ('ADMIN', 'DOCTOR', 'PHARMACIST', 'CASHIER')", name="user_role_valid"),)
+
+
+class Patient(MutableRecordMixin, Base):
+    __tablename__ = "patients"
+    name: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    gender: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'UNKNOWN'"))
+    phone: Mapped[str | None] = mapped_column(String(20), index=True)
+    id_card: Mapped[str | None] = mapped_column(String(20), unique=True)
+    metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    is_deleted: Mapped[bool] = mapped_column(server_default=text("false"), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (CheckConstraint("gender IN ('UNKNOWN', 'MALE', 'FEMALE')", name="patient_gender_valid"),)
+
+
+class Drug(MutableRecordMixin, Base):
+    __tablename__ = "drugs"
+    generic_name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    product_name: Mapped[str | None] = mapped_column(String(100))
+    manufacturer_name: Mapped[str] = mapped_column(String(200), nullable=False, index=True)
+    barcode: Mapped[str | None] = mapped_column(String(50), unique=True)
+    pinyin_code: Mapped[str | None] = mapped_column(String(50), index=True)
+    dosage_form: Mapped[str] = mapped_column(String(50), nullable=False)
+    approval_number: Mapped[str | None] = mapped_column(String(100), index=True)
+    package_unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    min_unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    package_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    specification: Mapped[str] = mapped_column(String(100), nullable=False)
+    is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
+    __table_args__ = (
+        CheckConstraint("package_size > 0", name="drug_package_size_positive"),
+        UniqueConstraint("generic_name", "manufacturer_name", "dosage_form", "specification", "package_unit", "min_unit", "package_size", name="drug_sku_identity"),
+    )
+
+
+class InventoryBatch(MutableRecordMixin, Base):
+    __tablename__ = "inventory_batches"
+    drug_id: Mapped[int] = mapped_column(ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    batch_number: Mapped[str] = mapped_column(String(50), nullable=False)
+    expire_date: Mapped[date] = mapped_column(Date, nullable=False)
+    available_quantity_min: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    purchase_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    retail_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    __table_args__ = (
+        UniqueConstraint("drug_id", "batch_number", "expire_date", name="batch_identity"),
+        CheckConstraint("available_quantity_min >= 0", name="batch_available_quantity_nonnegative"),
+        CheckConstraint("purchase_price >= 0", name="batch_purchase_price_nonnegative"),
+        CheckConstraint("retail_price >= 0", name="batch_retail_price_nonnegative"),
+        Index("ix_inventory_batches_fefo", "drug_id", "expire_date"),
+    )
+
+
+class Prescription(MutableRecordMixin, Base):
+    __tablename__ = "prescriptions"
+    prescription_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    doctor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
+    diagnosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    __table_args__ = (CheckConstraint("status IN ('DRAFT', 'CONFIRMED', 'PAID', 'DISPENSED', 'CANCELLED')", name="prescription_status_valid"),)
+
+
+class PrescriptionItem(MutableRecordMixin, Base):
+    __tablename__ = "prescription_items"
+    prescription_id: Mapped[int] = mapped_column(ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    drug_id: Mapped[int] = mapped_column(ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    snapshot_unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    snapshot_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    snapshot_specification: Mapped[str] = mapped_column(String(100), nullable=False)
+    usage: Mapped[str | None] = mapped_column(String(255))
+    __table_args__ = (CheckConstraint("quantity_min_unit > 0", name="prescription_item_quantity_positive"), CheckConstraint("snapshot_unit_price >= 0", name="prescription_item_price_nonnegative"))
+
+
+class InventoryTransaction(Base):
+    __tablename__ = "inventory_transactions"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    batch_id: Mapped[int] = mapped_column(ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
+    transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    quantity_delta_min: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    operator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    __table_args__ = (
+        CheckConstraint("quantity_delta_min <> 0", name="inventory_transaction_quantity_nonzero"),
+        CheckConstraint("transaction_type IN ('PURCHASE', 'DISPENSE', 'RETURN', 'ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_type_valid"),
+        CheckConstraint("(transaction_type = 'DISPENSE' AND quantity_delta_min < 0) OR (transaction_type IN ('PURCHASE', 'RETURN') AND quantity_delta_min > 0) OR transaction_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_direction_valid"),
+    )
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    table_name: Mapped[str] = mapped_column(String(63), nullable=False)
+    record_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    action: Mapped[str] = mapped_column(String(10), nullable=False)
+    before_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    after_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    __table_args__ = (Index("ix_audit_logs_record", "table_name", "record_id"),)
+
+
+class IdempotencyKey(Base):
+    __tablename__ = "idempotency_keys"
+    idempotency_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    prescription_id: Mapped[int] = mapped_column(ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False)
+    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    dispensed_item_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
+    __table_args__ = (UniqueConstraint("idempotency_key", name="uq_idempotency_keys_key"),)

@@ -1,0 +1,1 @@
+"""Persistence ports owned by the domain boundary."""
