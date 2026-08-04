@@ -10,10 +10,10 @@ $$ LANGUAGE plpgsql;
 
 CREATE OR REPLACE FUNCTION write_audit_log() RETURNS trigger AS $$
 DECLARE
-    actor BIGINT;
+    actor UUID;
     request TEXT;
 BEGIN
-    actor := NULLIF(current_setting('application.current_operator_id', true), '')::BIGINT;
+    actor := NULLIF(current_setting('application.current_operator_id', true), '')::UUID;
     IF actor IS NULL THEN
         RAISE EXCEPTION 'audit operator context is required';
     END IF;

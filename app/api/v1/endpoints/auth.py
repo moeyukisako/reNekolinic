@@ -1,0 +1,45 @@
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.dependencies import get_database_session
+from app.api.schemas.auth_schemas import LoginRequest, RefreshRequest, TokenResponse
+from app.application.auth import create_access_token, create_refresh_token, decode_token, verify_password
+from app.domain.exceptions import AuthenticationRequiredError
+from app.infrastructure.database.models import RefreshToken, User
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.post("/login", response_model=TokenResponse)
+def login(payload: LoginRequest, session: Session = Depends(get_database_session)) -> TokenResponse:
+    user = session.scalar(select(User).where(User.username == payload.username, User.is_active.is_(True)))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        raise AuthenticationRequiredError("Invalid username or password.")
+    refresh, token_id, expires_at = create_refresh_token(user.id)
+    session.add(RefreshToken(id=token_id, user_id=user.id, expires_at=expires_at))
+    session.commit()
+    return TokenResponse(access_token=create_access_token(user.id, user.role), refresh_token=refresh, user_id=user.id)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh(payload: RefreshRequest, session: Session = Depends(get_database_session)) -> TokenResponse:
+    try:
+        claims = decode_token(payload.refresh_token, "refresh")
+        token_id = claims["jti"]
+    except Exception as error:
+        raise AuthenticationRequiredError("Invalid refresh token.") from error
+    stored = session.get(RefreshToken, token_id)
+    now = datetime.now(timezone.utc)
+    if stored is None or stored.revoked_at is not None or stored.expires_at <= now:
+        raise AuthenticationRequiredError("Refresh token is expired or revoked.")
+    user = session.get(User, stored.user_id)
+    if user is None or not user.is_active:
+        raise AuthenticationRequiredError("User is inactive.")
+    new_refresh, new_id, expires_at = create_refresh_token(user.id)
+    stored.revoked_at = now
+    session.add(RefreshToken(id=new_id, user_id=user.id, expires_at=expires_at))
+    session.commit()
+    return TokenResponse(access_token=create_access_token(user.id, user.role), refresh_token=new_refresh, user_id=user.id)

@@ -1,18 +1,19 @@
 import logging
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.domain.exceptions import DomainError
+from app.shared.ids import uuid7
 
 logger = logging.getLogger(__name__)
 
 
 def request_id_for(request: Request) -> UUID:
-    return getattr(request.state, "request_id", uuid4())
+    return getattr(request.state, "request_id", uuid7())
 
 
 def error_response(request: Request, code: str, message: str, status_code: int, details: dict[str, Any] | None = None) -> JSONResponse:

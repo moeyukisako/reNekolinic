@@ -1,5 +1,6 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from uuid import UUID
 
 from app.domain.exceptions import OutOfStockError
 from app.domain.repositories.inventory_repo import BatchAllocation
@@ -13,13 +14,13 @@ class SqlAlchemyInventoryRepository:
     def dispense_fefo(
         self,
         *,
-        drug_id: int,
+        drug_id: UUID,
         quantity_min_unit: int,
-        source_id: int,
-        operator_id: int,
+        source_id: UUID,
+        operator_id: UUID,
     ) -> tuple[BatchAllocation, ...]:
-        if drug_id <= 0 or quantity_min_unit <= 0 or source_id <= 0 or operator_id <= 0:
-            raise ValueError("drug_id, quantity_min_unit, source_id, and operator_id must be positive")
+        if quantity_min_unit <= 0:
+            raise ValueError("quantity_min_unit must be positive")
 
         batches = self._session.scalars(
             select(InventoryBatch)

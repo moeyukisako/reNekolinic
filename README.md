@@ -11,9 +11,7 @@ The first-release prescription lifecycle is `DRAFT -> CONFIRMED -> PAID -> DISPE
 Create the schema and apply PostgreSQL triggers:
 
 ```powershell
-psql $env:DATABASE_URL -f migrations/0001_initial_schema.sql
-psql $env:DATABASE_URL -f migrations/0001_postgresql_extensions.sql
-psql $env:DATABASE_URL -f migrations/0002_phase0_idempotency.sql
+python -m alembic upgrade head
 ```
 
 Before an audited operation, the application service must execute `SET LOCAL application.current_operator_id = '...'` and `SET LOCAL application.request_id = '...'` in its transaction.

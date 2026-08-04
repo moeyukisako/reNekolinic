@@ -5,7 +5,7 @@ CREATE TABLE users (
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
     real_name VARCHAR(50) NOT NULL,
-    role VARCHAR(20) NOT NULL CHECK (role IN ('ADMIN', 'DOCTOR', 'PHARMACIST', 'CASHIER')),
+    role VARCHAR(20) NOT NULL CHECK (role IN ('doc', 'nurse', 'admin')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -89,7 +89,7 @@ CREATE TABLE inventory_transactions (
     quantity_delta_min BIGINT NOT NULL CHECK (quantity_delta_min <> 0),
     source_type VARCHAR(50) NOT NULL,
     source_id BIGINT NOT NULL,
-    operator_id BIGINT REFERENCES users(id) ON DELETE RESTRICT,
+    operator_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT ck_inventory_transaction_direction CHECK (
         (transaction_type = 'DISPENSE' AND quantity_delta_min < 0)
@@ -110,14 +110,6 @@ CREATE TABLE audit_logs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE idempotency_keys (
-    idempotency_key VARCHAR(100) PRIMARY KEY,
-    prescription_id BIGINT NOT NULL REFERENCES prescriptions(id) ON DELETE RESTRICT,
-    operator_id BIGINT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-    dispensed_item_count BIGINT NOT NULL CHECK (dispensed_item_count >= 0),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
 CREATE INDEX ix_patients_name ON patients(name);
 CREATE INDEX ix_patients_phone ON patients(phone);
 CREATE INDEX ix_drugs_generic_name ON drugs(generic_name);
@@ -129,6 +121,4 @@ CREATE INDEX ix_prescriptions_patient_id ON prescriptions(patient_id);
 CREATE INDEX ix_prescription_items_prescription_id ON prescription_items(prescription_id);
 CREATE INDEX ix_inventory_transactions_batch_id ON inventory_transactions(batch_id);
 CREATE INDEX ix_audit_logs_record ON audit_logs(table_name, record_id);
-CREATE INDEX ix_idempotency_keys_prescription ON idempotency_keys(prescription_id);
-
 COMMIT;

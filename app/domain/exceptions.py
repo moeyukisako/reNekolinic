@@ -32,6 +32,11 @@ class PrescriptionNotFoundError(DomainError):
     """Raised when an operation targets a missing prescription."""
 
 
+class PatientNotFoundError(DomainError):
+    code = "PATIENT_NOT_FOUND"
+    http_status = 404
+
+
 class InvalidDispenseQuantityError(DomainError):
     code = "DISPENSE_QUANTITY_INVALID"
     http_status = 422
@@ -59,6 +64,11 @@ class AuthenticationRequiredError(DomainError):
 class PermissionDeniedError(DomainError):
     code = "PERMISSION_DENIED"
     http_status = 403
+
+
+class OperatorNotFoundError(DomainError):
+    code = "OPERATOR_NOT_FOUND"
+    http_status = 401
 
 
 class InvalidRequestError(DomainError):

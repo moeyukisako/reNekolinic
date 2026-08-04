@@ -18,7 +18,7 @@ from app.domain.repositories.prescription_repo import PrescriptionRepository
 
 @dataclass(frozen=True, slots=True)
 class DispenseResult:
-    prescription_id: int
+    prescription_id: UUID
     dispensed_item_count: int
 
 
@@ -36,13 +36,11 @@ class DispensePrescriptionService:
     def execute(
         self,
         *,
-        prescription_id: int,
-        operator_id: int,
+        prescription_id: UUID,
+        operator_id: UUID,
         request_id: UUID | None = None,
         idempotency_key: str | None = None,
     ) -> DispenseResult:
-        if prescription_id <= 0 or operator_id <= 0:
-            raise InvalidRequestError("prescription_id and operator_id must be positive")
         if idempotency_key is not None and not idempotency_key.strip():
             raise InvalidRequestError("idempotency_key must not be blank")
 
@@ -77,7 +75,7 @@ class DispensePrescriptionService:
 
         return result
 
-    def _get_idempotent_result(self, key: str, prescription_id: int, operator_id: int) -> DispenseResult | None:
+    def _get_idempotent_result(self, key: str, prescription_id: UUID, operator_id: UUID) -> DispenseResult | None:
         row = self._session.execute(
             text("SELECT prescription_id, operator_id, dispensed_item_count FROM idempotency_keys WHERE idempotency_key = :key FOR UPDATE"),
             {"key": key},
@@ -88,7 +86,7 @@ class DispensePrescriptionService:
             raise IdempotencyConflictError("Idempotency-Key was already used for another request.")
         return DispenseResult(row["prescription_id"], row["dispensed_item_count"])
 
-    def _store_idempotent_result(self, key: str, prescription_id: int, operator_id: int, result: DispenseResult) -> None:
+    def _store_idempotent_result(self, key: str, prescription_id: UUID, operator_id: UUID, result: DispenseResult) -> None:
         inserted = self._session.execute(
             text(
                 "INSERT INTO idempotency_keys (idempotency_key, prescription_id, operator_id, dispensed_item_count) "
@@ -101,7 +99,7 @@ class DispensePrescriptionService:
             if replay is None:
                 raise IdempotencyConflictError("Idempotency-Key could not be recorded.")
 
-    def _set_audit_context(self, *, operator_id: int, request_id: UUID | None) -> None:
+    def _set_audit_context(self, *, operator_id: UUID, request_id: UUID | None) -> None:
         self._session.execute(
             text("SELECT set_config('application.current_operator_id', :operator_id, true)"),
             {"operator_id": str(operator_id)},

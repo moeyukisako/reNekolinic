@@ -1,5 +1,6 @@
 from sqlalchemy import update, select
 from sqlalchemy.orm import Session
+from uuid import UUID
 
 from app.domain.prescriptions import PrescriptionStatus
 from app.domain.exceptions import InvalidStateTransitionError
@@ -11,7 +12,7 @@ class SqlAlchemyPrescriptionRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def get_for_dispense(self, prescription_id: int) -> PrescriptionForDispense | None:
+    def get_for_dispense(self, prescription_id: UUID) -> PrescriptionForDispense | None:
         prescription = self._session.scalar(
             select(Prescription).where(Prescription.id == prescription_id).with_for_update()
         )
@@ -32,7 +33,7 @@ class SqlAlchemyPrescriptionRepository:
             ),
         )
 
-    def mark_dispensed(self, prescription_id: int) -> None:
+    def mark_dispensed(self, prescription_id: UUID) -> None:
         result = self._session.execute(
             update(Prescription)
             .where(Prescription.id == prescription_id, Prescription.status == PrescriptionStatus.PAID.value)

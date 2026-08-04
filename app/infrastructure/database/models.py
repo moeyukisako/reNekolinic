@@ -1,12 +1,15 @@
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Identity, Index, Numeric, String, UniqueConstraint, text
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint, text, UUID as SqlUUID
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.domain.access import Role
 from app.infrastructure.database.base import Base, MutableRecordMixin
+from app.shared.ids import uuid7
 
 
 class User(MutableRecordMixin, Base):
@@ -16,7 +19,15 @@ class User(MutableRecordMixin, Base):
     real_name: Mapped[str] = mapped_column(String(50), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
-    __table_args__ = (CheckConstraint("role IN ('ADMIN', 'DOCTOR', 'PHARMACIST', 'CASHIER')", name="user_role_valid"),)
+    __table_args__ = (CheckConstraint("role IN ('doc', 'nurse', 'admin')", name="user_role_valid"),)
+
+
+class RefreshToken(Base):
+    __tablename__ = "refresh_tokens"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Patient(MutableRecordMixin, Base):
@@ -28,7 +39,21 @@ class Patient(MutableRecordMixin, Base):
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     is_deleted: Mapped[bool] = mapped_column(server_default=text("false"), nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    merged_into_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), index=True)
     __table_args__ = (CheckConstraint("gender IN ('UNKNOWN', 'MALE', 'FEMALE')", name="patient_gender_valid"),)
+
+
+class MedicalRecord(Base):
+    __tablename__ = "medical_records"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    patient_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    author_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    chief_complaint: Mapped[str | None] = mapped_column(String(1000))
+    diagnosis: Mapped[str | None] = mapped_column(String(2000))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
+    __table_args__ = (UniqueConstraint("patient_id", "version", name="medical_record_patient_version"),)
 
 
 class Drug(MutableRecordMixin, Base):
@@ -53,7 +78,7 @@ class Drug(MutableRecordMixin, Base):
 
 class InventoryBatch(MutableRecordMixin, Base):
     __tablename__ = "inventory_batches"
-    drug_id: Mapped[int] = mapped_column(ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    drug_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
     batch_number: Mapped[str] = mapped_column(String(50), nullable=False)
     expire_date: Mapped[date] = mapped_column(Date, nullable=False)
     available_quantity_min: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
@@ -71,8 +96,8 @@ class InventoryBatch(MutableRecordMixin, Base):
 class Prescription(MutableRecordMixin, Base):
     __tablename__ = "prescriptions"
     prescription_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
-    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
-    doctor_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    patient_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    doctor_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
     diagnosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -82,8 +107,8 @@ class Prescription(MutableRecordMixin, Base):
 
 class PrescriptionItem(MutableRecordMixin, Base):
     __tablename__ = "prescription_items"
-    prescription_id: Mapped[int] = mapped_column(ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
-    drug_id: Mapped[int] = mapped_column(ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    drug_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
     quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
     snapshot_unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     snapshot_name: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -94,13 +119,13 @@ class PrescriptionItem(MutableRecordMixin, Base):
 
 class InventoryTransaction(Base):
     __tablename__ = "inventory_transactions"
-    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    batch_id: Mapped[int] = mapped_column(ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    batch_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
     transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)
     quantity_delta_min: Mapped[int] = mapped_column(BigInteger, nullable=False)
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
-    source_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    operator_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    source_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False)
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     __table_args__ = (
         CheckConstraint("quantity_delta_min <> 0", name="inventory_transaction_quantity_nonzero"),
@@ -111,13 +136,13 @@ class InventoryTransaction(Base):
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
-    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
     table_name: Mapped[str] = mapped_column(String(63), nullable=False)
-    record_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    record_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False)
     action: Mapped[str] = mapped_column(String(10), nullable=False)
     before_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     after_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     request_id: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     __table_args__ = (Index("ix_audit_logs_record", "table_name", "record_id"),)
@@ -126,8 +151,8 @@ class AuditLog(Base):
 class IdempotencyKey(Base):
     __tablename__ = "idempotency_keys"
     idempotency_key: Mapped[str] = mapped_column(String(100), primary_key=True)
-    prescription_id: Mapped[int] = mapped_column(ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False)
-    operator_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False)
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     dispensed_item_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
     __table_args__ = (UniqueConstraint("idempotency_key", name="uq_idempotency_keys_key"),)
