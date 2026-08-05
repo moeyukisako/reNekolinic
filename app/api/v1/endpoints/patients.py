@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_database_session, get_current_user
@@ -12,8 +12,16 @@ from app.infrastructure.database.models import MedicalRecord, Patient, Prescript
 router = APIRouter(prefix="/patients", tags=["patients"])
 
 
+def _set_audit_context(session: Session, operator_id: UUID) -> None:
+    session.execute(
+        text("SELECT set_config('application.current_operator_id', :operator_id, true)"),
+        {"operator_id": str(operator_id)},
+    )
+
+
 @router.post("", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
 def create_patient(payload: PatientCreateRequest, session: Session = Depends(get_database_session), _user=Depends(get_current_user)) -> Patient:
+    _set_audit_context(session, _user.id)
     patient = Patient(name=payload.name, gender=payload.gender, phone=payload.phone, id_card=payload.id_card, metadata_=payload.metadata)
     session.add(patient)
     session.commit()
@@ -32,6 +40,7 @@ def get_patient(patient_id: UUID, session: Session = Depends(get_database_sessio
 
 @router.patch("/{patient_id}", response_model=PatientResponse)
 def update_patient(patient_id: UUID, payload: PatientUpdateRequest, session: Session = Depends(get_database_session), _user=Depends(get_current_user)) -> Patient:
+    _set_audit_context(session, _user.id)
     patient = session.scalar(select(Patient).where(Patient.id == patient_id, Patient.is_deleted.is_(False)))
     if patient is None:
         from app.domain.exceptions import PatientNotFoundError
@@ -49,6 +58,7 @@ def update_patient(patient_id: UUID, payload: PatientUpdateRequest, session: Ses
 
 @router.post("/{patient_id}/merge/{duplicate_id}", response_model=PatientResponse)
 def merge_patient(patient_id: UUID, duplicate_id: UUID, session: Session = Depends(get_database_session), _user=Depends(get_current_user)) -> Patient:
+    _set_audit_context(session, _user.id)
     if patient_id == duplicate_id:
         from app.domain.exceptions import InvalidRequestError
         raise InvalidRequestError("A patient cannot be merged with itself.")
@@ -89,6 +99,7 @@ def list_medical_records(patient_id: UUID, session: Session = Depends(get_databa
 
 @router.post("/{patient_id}/medical-records", response_model=MedicalRecordResponse, status_code=status.HTTP_201_CREATED)
 def create_medical_record(patient_id: UUID, payload: MedicalRecordCreateRequest, session: Session = Depends(get_database_session), user=Depends(get_current_user)) -> MedicalRecord:
+    _set_audit_context(session, user.id)
     patient = session.scalar(select(Patient).where(Patient.id == patient_id, Patient.is_deleted.is_(False)))
     if patient is None:
         from app.domain.exceptions import PatientNotFoundError

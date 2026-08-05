@@ -1,0 +1,62 @@
+from datetime import date
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class DrugCreateRequest(BaseModel):
+    generic_name: str = Field(min_length=1, max_length=100)
+    product_name: str | None = Field(default=None, max_length=100)
+    manufacturer_name: str = Field(min_length=1, max_length=200)
+    barcode: str | None = Field(default=None, max_length=50)
+    pinyin_code: str | None = Field(default=None, max_length=50)
+    dosage_form: str = Field(min_length=1, max_length=50)
+    approval_number: str | None = Field(default=None, max_length=100)
+    package_unit: str = Field(min_length=1, max_length=20)
+    min_unit: str = Field(min_length=1, max_length=20)
+    package_size: int = Field(gt=0)
+    specification: str = Field(min_length=1, max_length=100)
+
+
+class DrugResponse(DrugCreateRequest):
+    model_config = {"from_attributes": True}
+    id: UUID
+    is_active: bool
+
+
+class InventoryBatchCreateRequest(BaseModel):
+    batch_number: str = Field(min_length=1, max_length=50)
+    expire_date: date
+    purchase_price: Decimal = Field(ge=0)
+    retail_price: Decimal = Field(ge=0)
+
+
+class InventoryBatchResponse(InventoryBatchCreateRequest):
+    model_config = {"from_attributes": True}
+    id: UUID
+    drug_id: UUID
+    available_quantity_min: int
+
+
+class InventoryAdjustmentItem(BaseModel):
+    batch_id: UUID
+    quantity_delta_min: int
+
+
+class InventoryAdjustmentRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+    items: list[InventoryAdjustmentItem] = Field(min_length=1)
+
+
+class InventoryTransactionResponse(BaseModel):
+    model_config = {"from_attributes": True}
+    id: UUID
+    batch_id: UUID
+    transaction_type: str
+    quantity_delta_min: int
+    source_type: str
+    source_id: UUID
+    operator_id: UUID
+    reason: str | None

@@ -101,6 +101,8 @@ class Prescription(MutableRecordMixin, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
     diagnosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    usage_summary: Mapped[str | None] = mapped_column(String(1000))
+    cancellation_reason: Mapped[str | None] = mapped_column(String(500))
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     __table_args__ = (CheckConstraint("status IN ('DRAFT', 'CONFIRMED', 'PAID', 'DISPENSED', 'CANCELLED')", name="prescription_status_valid"),)
 
@@ -126,12 +128,46 @@ class InventoryTransaction(Base):
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
     source_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False)
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(500))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     __table_args__ = (
         CheckConstraint("quantity_delta_min <> 0", name="inventory_transaction_quantity_nonzero"),
         CheckConstraint("transaction_type IN ('PURCHASE', 'DISPENSE', 'RETURN', 'ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_type_valid"),
         CheckConstraint("(transaction_type = 'DISPENSE' AND quantity_delta_min < 0) OR (transaction_type IN ('PURCHASE', 'RETURN') AND quantity_delta_min > 0) OR transaction_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_direction_valid"),
     )
+
+
+class PurchaseReceipt(MutableRecordMixin, Base):
+    __tablename__ = "purchase_receipts"
+    receipt_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    supplier_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'RECEIVED'"))
+    __table_args__ = (CheckConstraint("status IN ('RECEIVED', 'VOID')", name="purchase_receipt_status_valid"),)
+
+
+class PurchaseReceiptItem(Base):
+    __tablename__ = "purchase_receipt_items"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    receipt_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("purchase_receipts.id", ondelete="RESTRICT"), nullable=False, index=True)
+    drug_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    batch_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False)
+    quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    __table_args__ = (CheckConstraint("quantity_min_unit > 0", name="purchase_item_quantity_positive"), CheckConstraint("unit_price >= 0", name="purchase_item_price_nonnegative"))
+
+
+class PaymentOrder(MutableRecordMixin, Base):
+    __tablename__ = "payment_orders"
+    order_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, unique=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    channel: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PAID'"))
+    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    __table_args__ = (CheckConstraint("amount >= 0", name="payment_order_amount_nonnegative"), CheckConstraint("status IN ('PAID', 'VOID')", name="payment_order_status_valid"))
 
 
 class AuditLog(Base):

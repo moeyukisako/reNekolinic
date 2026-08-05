@@ -19,16 +19,16 @@ BEGIN
     END IF;
     request := NULLIF(current_setting('application.request_id', true), '');
     IF TG_OP = 'INSERT' THEN
-        INSERT INTO audit_logs (table_name, record_id, action, after_data, operator_id, request_id)
-        VALUES (TG_TABLE_NAME, NEW.id, TG_OP, to_jsonb(NEW) - 'password_hash', actor, request);
+        INSERT INTO audit_logs (id, table_name, record_id, action, after_data, operator_id, request_id)
+        VALUES (gen_random_uuid(), TG_TABLE_NAME, NEW.id, TG_OP, to_jsonb(NEW) - 'password_hash', actor, request);
         RETURN NEW;
     ELSIF TG_OP = 'UPDATE' THEN
-        INSERT INTO audit_logs (table_name, record_id, action, before_data, after_data, operator_id, request_id)
-        VALUES (TG_TABLE_NAME, NEW.id, TG_OP, to_jsonb(OLD) - 'password_hash', to_jsonb(NEW) - 'password_hash', actor, request);
+        INSERT INTO audit_logs (id, table_name, record_id, action, before_data, after_data, operator_id, request_id)
+        VALUES (gen_random_uuid(), TG_TABLE_NAME, NEW.id, TG_OP, to_jsonb(OLD) - 'password_hash', to_jsonb(NEW) - 'password_hash', actor, request);
         RETURN NEW;
     END IF;
-    INSERT INTO audit_logs (table_name, record_id, action, before_data, operator_id, request_id)
-    VALUES (TG_TABLE_NAME, OLD.id, TG_OP, to_jsonb(OLD) - 'password_hash', actor, request);
+    INSERT INTO audit_logs (id, table_name, record_id, action, before_data, operator_id, request_id)
+    VALUES (gen_random_uuid(), TG_TABLE_NAME, OLD.id, TG_OP, to_jsonb(OLD) - 'password_hash', actor, request);
     RETURN OLD;
 END;
 $$ LANGUAGE plpgsql;

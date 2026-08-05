@@ -34,7 +34,7 @@ class PatientResponse(BaseModel):
     gender: str
     phone: str | None
     id_card: str | None
-    metadata: dict[str, Any]
+    metadata: dict[str, Any] = Field(validation_alias="metadata_")
 
 
 class MedicalRecordResponse(BaseModel):

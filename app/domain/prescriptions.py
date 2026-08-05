@@ -20,6 +20,11 @@ ALLOWED_TRANSITIONS: dict[PrescriptionStatus, frozenset[PrescriptionStatus]] = {
 }
 
 
+def assert_cancellation_reason(reason: str | None) -> None:
+    if not reason or not reason.strip():
+        raise InvalidStateTransitionError("Cancellation reason is required.")
+
+
 def assert_prescription_transition(current: PrescriptionStatus, target: PrescriptionStatus) -> None:
     if target not in ALLOWED_TRANSITIONS[current]:
         raise InvalidStateTransitionError(f"Cannot transition prescription from {current} to {target}.")

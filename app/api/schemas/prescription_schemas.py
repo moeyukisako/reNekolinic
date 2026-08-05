@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pydantic import BaseModel, Field
 from uuid import UUID
 
@@ -8,3 +9,50 @@ class DispensePrescriptionResponse(BaseModel):
     prescription_id: UUID
     dispensed_item_count: int = Field(ge=0)
     status: PrescriptionStatus = PrescriptionStatus.DISPENSED
+
+
+class PrescriptionItemCreateRequest(BaseModel):
+    drug_id: UUID
+    quantity_min_unit: int = Field(gt=0)
+    usage: str | None = Field(default=None, max_length=255)
+
+
+class PrescriptionCreateRequest(BaseModel):
+    prescription_no: str = Field(min_length=1, max_length=50)
+    patient_id: UUID
+    items: list[PrescriptionItemCreateRequest] = Field(min_length=1)
+    usage_summary: str | None = Field(default=None, max_length=1000)
+    metadata: dict = Field(default_factory=dict)
+
+
+class PrescriptionResponse(BaseModel):
+    model_config = {"from_attributes": True}
+    id: UUID
+    prescription_no: str
+    patient_id: UUID
+    doctor_id: UUID
+    status: PrescriptionStatus
+    total_amount: Decimal
+    usage_summary: str | None
+    cancellation_reason: str | None
+
+
+class PrescriptionItemResponse(BaseModel):
+    model_config = {"from_attributes": True}
+    id: UUID
+    drug_id: UUID
+    quantity_min_unit: int
+    snapshot_unit_price: Decimal
+    snapshot_name: str
+    snapshot_specification: str
+    usage: str | None
+
+
+class PrescriptionDetailResponse(PrescriptionResponse):
+    items: list[PrescriptionItemResponse]
+
+
+class PrescriptionUpdateRequest(BaseModel):
+    items: list[PrescriptionItemCreateRequest] = Field(min_length=1)
+    usage_summary: str | None = Field(default=None, max_length=1000)
+    metadata: dict = Field(default_factory=dict)

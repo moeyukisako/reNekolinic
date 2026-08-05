@@ -3,8 +3,9 @@ from uuid import UUID
 
 from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import ValidationError
 from app.application.auth import decode_token
-from app.domain.exceptions import AuthenticationRequiredError
+from app.domain.exceptions import AuthenticationRequiredError, ConfigurationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,8 +16,11 @@ from app.infrastructure.database.session import SessionLocal
 
 
 def get_database_session() -> Generator[Session, None, None]:
-    with SessionLocal() as session:
-        yield session
+    try:
+        with SessionLocal() as session:
+            yield session
+    except ValidationError as error:
+        raise ConfigurationError("Database and authentication configuration is missing or invalid.") from error
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -53,3 +57,15 @@ def get_current_operator(
     if role not in {Role.NURSE, Role.ADMIN}:
         raise PermissionDeniedError("Only nurses and administrators may dispense prescriptions.")
     return operator
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role != Role.ADMIN.value:
+        raise PermissionDeniedError("Only administrators may perform this operation.")
+    return user
+
+
+def require_nurse_or_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role not in {Role.NURSE.value, Role.ADMIN.value}:
+        raise PermissionDeniedError("Only nurses and administrators may perform this operation.")
+    return user

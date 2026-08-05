@@ -74,3 +74,8 @@ class OperatorNotFoundError(DomainError):
 class InvalidRequestError(DomainError):
     code = "INVALID_REQUEST"
     http_status = 422
+
+
+class ConfigurationError(DomainError):
+    code = "SERVICE_CONFIGURATION_ERROR"
+    http_status = 503

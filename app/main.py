@@ -7,6 +7,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from app.api.v1.endpoints.prescriptions import router as prescriptions_router
 from app.api.v1.endpoints.auth import router as auth_router
 from app.api.v1.endpoints.patients import router as patients_router
+from app.api.v1.endpoints.payments import router as payments_router
+from app.api.v1.endpoints.purchases import router as purchases_router
+from app.api.v1.endpoints.users import router as users_router
+from app.api.v1.endpoints.inventory import router as inventory_router
 from app.api.errors import domain_error_handler, unhandled_error_handler, validation_error_handler
 from app.domain.exceptions import DomainError
 from app.shared.ids import uuid7
@@ -32,6 +36,10 @@ app.add_exception_handler(Exception, unhandled_error_handler)
 app.include_router(prescriptions_router, prefix="/api/v1")
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(patients_router, prefix="/api/v1")
+app.include_router(payments_router, prefix="/api/v1")
+app.include_router(purchases_router, prefix="/api/v1")
+app.include_router(users_router, prefix="/api/v1")
+app.include_router(inventory_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["system"])
