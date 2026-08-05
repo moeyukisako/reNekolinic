@@ -44,7 +44,7 @@ class SqlAlchemyInventoryRepository:
                 InventoryTransaction(
                     batch_id=batch.id,
                     transaction_type="DISPENSE",
-                    quantity_delta_min=-allocated,
+                    quantity_delta_min_unit=-allocated,
                     source_type="PRESCRIPTION_ITEM",
                     source_id=source_id,
                     operator_id=operator_id,

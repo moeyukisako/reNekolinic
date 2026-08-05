@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -42,8 +43,8 @@ class MedicalRecordResponse(BaseModel):
 
     id: UUID
     patient_id: UUID
-    version: int
     author_id: UUID
     chief_complaint: str | None
     diagnosis: str | None
     details: dict[str, Any]
+    created_at: datetime

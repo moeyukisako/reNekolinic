@@ -34,5 +34,5 @@ async def validation_error_handler(request: Request, error: RequestValidationErr
 
 
 async def unhandled_error_handler(request: Request, error: Exception) -> JSONResponse:
-    logger.exception("Unhandled request error", extra={"request_id": str(request_id_for(request)), "operation": request.url.path, "error_code": "INTERNAL_ERROR"})
+    logger.exception("Unhandled request error", extra={"event_type": "error", "request_id": str(request_id_for(request)), "error_code": "INTERNAL_ERROR"})
     return error_response(request, "INTERNAL_ERROR", "Internal server error.", 500)

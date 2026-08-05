@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -40,9 +40,13 @@ class InventoryBatchResponse(InventoryBatchCreateRequest):
     available_quantity_min: int
 
 
+class DrugRetailPriceUpdateRequest(BaseModel):
+    retail_price: Decimal = Field(ge=0)
+
+
 class InventoryAdjustmentItem(BaseModel):
     batch_id: UUID
-    quantity_delta_min: int
+    quantity_delta_min_unit: int
 
 
 class InventoryAdjustmentRequest(BaseModel):
@@ -55,8 +59,9 @@ class InventoryTransactionResponse(BaseModel):
     id: UUID
     batch_id: UUID
     transaction_type: str
-    quantity_delta_min: int
+    quantity_delta_min_unit: int
     source_type: str
     source_id: UUID
     operator_id: UUID
     reason: str | None
+    occurred_at: datetime

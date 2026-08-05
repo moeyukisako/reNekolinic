@@ -7,4 +7,110 @@ class Role(StrEnum):
     ADMIN = "admin"
 
 
-DISPENSE_ROLES = frozenset({Role.NURSE, Role.ADMIN})
+# Permission points are the stable authorization contract used by API dependencies.
+PERM_PRESCRIPTION_CREATE = "prescription:create"  # Create prescription
+PERM_PRESCRIPTION_CANCEL = "prescription:cancel"  # Cancel prescription
+PERM_DRUG_DISPENSE = "drug:dispense"  # Dispense drugs
+PERM_PAYMENT_READ = "payment:read"  # Read payment details
+PERM_PAYMENT_CREATE = "payment:create"  # Create payment
+PERM_PURCHASE_READ = "purchase:read"  # Read purchase details
+PERM_PURCHASE_RECEIVE = "purchase:receive"  # Receive stock
+PERM_SYSTEM_CONFIG = "system:config"  # Manage system configuration
+PERM_PATIENT_READ = "patient:read"
+PERM_PATIENT_CREATE = "patient:create"
+PERM_PATIENT_UPDATE = "patient:update"
+PERM_PATIENT_MERGE = "patient:merge"
+PERM_MEDICAL_RECORD_READ = "medical_record:read"
+PERM_MEDICAL_RECORD_CREATE = "medical_record:create"
+PERM_PRESCRIPTION_READ = "prescription:read"
+PERM_INVENTORY_READ = "inventory:read"
+PERM_DRUG_PRICE_UPDATE = "drug:price_update"
+
+
+ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
+    # Patient/record/read mappings preserve the pre-RBAC authenticated behavior.
+    # Narrow these role grants here without changing endpoint declarations.
+    Role.DOC: frozenset(
+        {
+            PERM_PRESCRIPTION_CREATE,
+            PERM_PRESCRIPTION_READ,
+            PERM_PAYMENT_READ,
+            PERM_PURCHASE_READ,
+            PERM_PATIENT_READ,
+            PERM_PATIENT_CREATE,
+            PERM_PATIENT_UPDATE,
+            PERM_PATIENT_MERGE,
+            PERM_MEDICAL_RECORD_READ,
+            PERM_MEDICAL_RECORD_CREATE,
+            PERM_INVENTORY_READ,
+        }
+    ),
+    Role.NURSE: frozenset(
+        {
+            PERM_PRESCRIPTION_CANCEL,
+            PERM_PRESCRIPTION_READ,
+            PERM_DRUG_DISPENSE,
+            PERM_PAYMENT_CREATE,
+            PERM_PURCHASE_RECEIVE,
+            PERM_PATIENT_READ,
+            PERM_PATIENT_CREATE,
+            PERM_PATIENT_UPDATE,
+            PERM_PATIENT_MERGE,
+            PERM_MEDICAL_RECORD_READ,
+            PERM_MEDICAL_RECORD_CREATE,
+            PERM_INVENTORY_READ,
+        }
+    ),
+    Role.ADMIN: frozenset(
+        {
+            PERM_PRESCRIPTION_CREATE,
+            PERM_PRESCRIPTION_CANCEL,
+            PERM_DRUG_DISPENSE,
+            PERM_PAYMENT_READ,
+            PERM_PAYMENT_CREATE,
+            PERM_PURCHASE_READ,
+            PERM_PURCHASE_RECEIVE,
+            PERM_SYSTEM_CONFIG,
+            PERM_PATIENT_READ,
+            PERM_PATIENT_CREATE,
+            PERM_PATIENT_UPDATE,
+            PERM_PATIENT_MERGE,
+            PERM_MEDICAL_RECORD_READ,
+            PERM_MEDICAL_RECORD_CREATE,
+            PERM_PRESCRIPTION_READ,
+            PERM_INVENTORY_READ,
+            PERM_DRUG_PRICE_UPDATE,
+        }
+    ),
+}
+
+
+PERMISSION_DESCRIPTIONS: dict[str, str] = {
+    PERM_PRESCRIPTION_CREATE: "Create and edit prescriptions.",
+    PERM_PRESCRIPTION_CANCEL: "Cancel draft and confirmed prescriptions.",
+    PERM_DRUG_DISPENSE: "Dispense paid prescriptions.",
+    PERM_PAYMENT_READ: "Read prescription payment details.",
+    PERM_PAYMENT_CREATE: "Create prescription payments.",
+    PERM_PURCHASE_READ: "Read purchase receipt details.",
+    PERM_PURCHASE_RECEIVE: "Receive purchase stock.",
+    PERM_SYSTEM_CONFIG: "Manage users and system configuration.",
+    PERM_PATIENT_READ: "Read active patient records.",
+    PERM_PATIENT_CREATE: "Create patient records.",
+    PERM_PATIENT_UPDATE: "Update active patient records.",
+    PERM_PATIENT_MERGE: "Merge duplicate patient records.",
+    PERM_MEDICAL_RECORD_READ: "Read medical records for active patients.",
+    PERM_MEDICAL_RECORD_CREATE: "Create medical records for active patients.",
+    PERM_PRESCRIPTION_READ: "Read prescriptions within the permitted data scope.",
+    PERM_INVENTORY_READ: "Read drugs, batches, inventory balances, and transactions.",
+    PERM_DRUG_PRICE_UPDATE: "Update one drug's retail price across all batches.",
+}
+
+
+def has_permission(role: str | Role, permission: str) -> bool:
+    try:
+        return permission in ROLE_PERMISSIONS[Role(role)]
+    except (ValueError, KeyError):
+        return False
+
+
+DISPENSE_ROLES = frozenset({Role.NURSE.value, Role.ADMIN.value})

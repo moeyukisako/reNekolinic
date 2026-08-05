@@ -1,16 +1,16 @@
 from collections.abc import Generator
 from uuid import UUID
 
-from fastapi import Depends, Header
+from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import ValidationError
 from app.application.auth import decode_token
 from app.domain.exceptions import AuthenticationRequiredError, ConfigurationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.domain.access import Role
-from app.domain.exceptions import OperatorNotFoundError, PermissionDeniedError
+from app.domain.access import has_permission
+from app.domain.exceptions import PermissionDeniedError
 from app.infrastructure.database.models import User
 from app.infrastructure.database.session import SessionLocal
 
@@ -26,7 +26,21 @@ def get_database_session() -> Generator[Session, None, None]:
 bearer = HTTPBearer(auto_error=False)
 
 
+def set_audit_context(session: Session, operator_id: UUID, request_id: UUID | None = None) -> None:
+    """Set the transaction-local context consumed by database audit triggers."""
+    session.execute(
+        text("SELECT set_config('application.current_operator_id', :operator_id, true)"),
+        {"operator_id": str(operator_id)},
+    )
+    if request_id is not None:
+        session.execute(
+            text("SELECT set_config('application.request_id', :request_id, true)"),
+            {"request_id": str(request_id)},
+        )
+
+
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     session: Session = Depends(get_database_session),
 ) -> User:
@@ -40,32 +54,14 @@ def get_current_user(
     user = session.scalar(select(User).where(User.id == user_id, User.is_active.is_(True)))
     if user is None:
         raise AuthenticationRequiredError("User does not exist or is inactive.")
+    set_audit_context(session, user.id, request.state.request_id)
     return user
 
 
-def get_current_operator(
-    x_operator_id: UUID = Header(...),
-    session: Session = Depends(get_database_session),
-) -> User:
-    operator = session.scalar(select(User).where(User.id == x_operator_id, User.is_active.is_(True)))
-    if operator is None:
-        raise OperatorNotFoundError("The operator does not exist or is inactive.")
-    try:
-        role = Role(operator.role)
-    except ValueError as error:
-        raise PermissionDeniedError("The operator has an invalid role.") from error
-    if role not in {Role.NURSE, Role.ADMIN}:
-        raise PermissionDeniedError("Only nurses and administrators may dispense prescriptions.")
-    return operator
-
-
-def require_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role != Role.ADMIN.value:
-        raise PermissionDeniedError("Only administrators may perform this operation.")
-    return user
-
-
-def require_nurse_or_admin(user: User = Depends(get_current_user)) -> User:
-    if user.role not in {Role.NURSE.value, Role.ADMIN.value}:
-        raise PermissionDeniedError("Only nurses and administrators may perform this operation.")
-    return user
+def require_permission(permission: str):
+    """Create a FastAPI dependency enforcing one explicit permission point."""
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if not has_permission(user.role, permission):
+            raise PermissionDeniedError(f"Permission '{permission}' is required for this operation.")
+        return user
+    return dependency

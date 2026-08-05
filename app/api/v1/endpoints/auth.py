@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import text
+from sqlalchemy import update
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,9 +23,29 @@ def me(user=Depends(get_current_user)) -> User:
 def change_password(request: Request, payload: ChangePasswordRequest, session: Session = Depends(get_database_session), user=Depends(get_current_user)) -> None:
     if not verify_password(payload.current_password, user.password_hash):
         raise AuthenticationRequiredError("Current password is invalid.")
-    session.execute(text("SELECT set_config('application.current_operator_id', :operator_id, true)"), {"operator_id": str(user.id)})
-    session.execute(text("SELECT set_config('application.request_id', :request_id, true)"), {"request_id": str(request.state.request_id)})
     user.password_hash = hash_password(payload.new_password)
+    session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+    session.commit()
+
+
+@router.post("/logout", status_code=204)
+def logout(payload: RefreshRequest, session: Session = Depends(get_database_session), user=Depends(get_current_user)) -> None:
+    try:
+        claims = decode_token(payload.refresh_token, "refresh")
+        token_id = claims["jti"]
+    except Exception as error:
+        raise AuthenticationRequiredError("Invalid refresh token.") from error
+    stored = session.scalar(
+        select(RefreshToken)
+        .where(RefreshToken.id == token_id, RefreshToken.user_id == user.id)
+        .with_for_update()
+    )
+    if stored is not None and stored.revoked_at is None:
+        stored.revoked_at = datetime.now(timezone.utc)
     session.commit()
 
 
@@ -47,8 +67,8 @@ def refresh(payload: RefreshRequest, session: Session = Depends(get_database_ses
         token_id = claims["jti"]
     except Exception as error:
         raise AuthenticationRequiredError("Invalid refresh token.") from error
-    stored = session.get(RefreshToken, token_id)
     now = datetime.now(timezone.utc)
+    stored = session.scalar(select(RefreshToken).where(RefreshToken.id == token_id).with_for_update())
     if stored is None or stored.revoked_at is not None or stored.expires_at <= now:
         raise AuthenticationRequiredError("Refresh token is expired or revoked.")
     user = session.get(User, stored.user_id)

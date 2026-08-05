@@ -76,6 +76,32 @@ class InvalidRequestError(DomainError):
     http_status = 422
 
 
+class DuplicateResourceError(DomainError):
+    code = "RESOURCE_ALREADY_EXISTS"
+    http_status = 409
+
+
+class DuplicateUsernameError(DuplicateResourceError):
+    code = "USERNAME_ALREADY_EXISTS"
+
+
+class DuplicateDrugSkuError(DuplicateResourceError):
+    code = "DRUG_SKU_ALREADY_EXISTS"
+
+
+class DuplicatePaymentOrderError(DuplicateResourceError):
+    code = "PAYMENT_ORDER_ALREADY_EXISTS"
+
+
+class DuplicatePurchaseReceiptError(DuplicateResourceError):
+    code = "PURCHASE_RECEIPT_ALREADY_EXISTS"
+
+
+class ResourceNotFoundError(DomainError):
+    code = "RESOURCE_NOT_FOUND"
+    http_status = 404
+
+
 class ConfigurationError(DomainError):
     code = "SERVICE_CONFIGURATION_ERROR"
     http_status = 503

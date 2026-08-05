@@ -38,41 +38,50 @@ class DispensePrescriptionService:
         *,
         prescription_id: UUID,
         operator_id: UUID,
-        request_id: UUID | None = None,
         idempotency_key: str | None = None,
     ) -> DispenseResult:
         if idempotency_key is not None and not idempotency_key.strip():
             raise InvalidRequestError("idempotency_key must not be blank")
 
-        with self._session.begin():
-            self._set_audit_context(operator_id=operator_id, request_id=request_id)
-            # Lock the prescription before reading the idempotency record so a
-            # concurrent request observes the committed replay row.
-            prescription = self._prescriptions.get_for_dispense(prescription_id)
-            if idempotency_key:
-                replay = self._get_idempotent_result(idempotency_key, prescription_id, operator_id)
-                if replay is not None:
-                    return replay
-            if prescription is None:
-                raise PrescriptionNotFoundError(f"Prescription {prescription_id} does not exist.")
+        return self._execute_in_transaction(
+            prescription_id=prescription_id,
+            operator_id=operator_id,
+            idempotency_key=idempotency_key,
+        )
 
-            assert_prescription_transition(prescription.status, PrescriptionStatus.DISPENSED)
-            if not prescription.items:
-                raise EmptyPrescriptionError(f"Prescription {prescription_id} has no items.")
-            for item in prescription.items:
-                if item.quantity_min_unit <= 0:
-                    raise InvalidDispenseQuantityError(f"Prescription item {item.id} has an invalid quantity.")
-                self._inventory.dispense_fefo(
-                    drug_id=item.drug_id,
-                    quantity_min_unit=item.quantity_min_unit,
-                    source_id=item.id,
-                    operator_id=operator_id,
-                )
-            self._prescriptions.mark_dispensed(prescription.id)
-            result = DispenseResult(prescription_id=prescription_id, dispensed_item_count=len(prescription.items))
-            if idempotency_key:
-                self._store_idempotent_result(idempotency_key, prescription_id, operator_id, result)
+    def _execute_in_transaction(
+        self,
+        *,
+        prescription_id: UUID,
+        operator_id: UUID,
+        idempotency_key: str | None,
+    ) -> DispenseResult:
+        # Lock the prescription before reading the idempotency record so a
+        # concurrent request observes the committed replay row.
+        prescription = self._prescriptions.get_for_dispense(prescription_id)
+        if idempotency_key:
+            replay = self._get_idempotent_result(idempotency_key, prescription_id, operator_id)
+            if replay is not None:
+                return replay
+        if prescription is None:
+            raise PrescriptionNotFoundError(f"Prescription {prescription_id} does not exist.")
 
+        assert_prescription_transition(prescription.status, PrescriptionStatus.DISPENSED)
+        if not prescription.items:
+            raise EmptyPrescriptionError(f"Prescription {prescription_id} has no items.")
+        for item in prescription.items:
+            if item.quantity_min_unit <= 0:
+                raise InvalidDispenseQuantityError(f"Prescription item {item.id} has an invalid quantity.")
+            self._inventory.dispense_fefo(
+                drug_id=item.drug_id,
+                quantity_min_unit=item.quantity_min_unit,
+                source_id=item.id,
+                operator_id=operator_id,
+            )
+        self._prescriptions.mark_dispensed(prescription.id)
+        result = DispenseResult(prescription_id=prescription_id, dispensed_item_count=len(prescription.items))
+        if idempotency_key:
+            self._store_idempotent_result(idempotency_key, prescription_id, operator_id, result)
         return result
 
     def _get_idempotent_result(self, key: str, prescription_id: UUID, operator_id: UUID) -> DispenseResult | None:
@@ -99,12 +108,3 @@ class DispensePrescriptionService:
             if replay is None:
                 raise IdempotencyConflictError("Idempotency-Key could not be recorded.")
 
-    def _set_audit_context(self, *, operator_id: UUID, request_id: UUID | None) -> None:
-        self._session.execute(
-            text("SELECT set_config('application.current_operator_id', :operator_id, true)"),
-            {"operator_id": str(operator_id)},
-        )
-        self._session.execute(
-            text("SELECT set_config('application.request_id', :request_id, true)"),
-            {"request_id": str(request_id) if request_id is not None else ""},
-        )

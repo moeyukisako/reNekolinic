@@ -47,13 +47,11 @@ class MedicalRecord(Base):
     __tablename__ = "medical_records"
     id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
     patient_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
-    version: Mapped[int] = mapped_column(BigInteger, nullable=False)
     author_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     chief_complaint: Mapped[str | None] = mapped_column(String(1000))
     diagnosis: Mapped[str | None] = mapped_column(String(2000))
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
-    __table_args__ = (UniqueConstraint("patient_id", "version", name="medical_record_patient_version"),)
 
 
 class Drug(MutableRecordMixin, Base):
@@ -124,16 +122,16 @@ class InventoryTransaction(Base):
     id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
     batch_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
     transaction_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    quantity_delta_min: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    quantity_delta_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
     source_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False)
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     reason: Mapped[str | None] = mapped_column(String(500))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     __table_args__ = (
-        CheckConstraint("quantity_delta_min <> 0", name="inventory_transaction_quantity_nonzero"),
+        CheckConstraint("quantity_delta_min_unit <> 0", name="inventory_transaction_quantity_nonzero"),
         CheckConstraint("transaction_type IN ('PURCHASE', 'DISPENSE', 'RETURN', 'ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_type_valid"),
-        CheckConstraint("(transaction_type = 'DISPENSE' AND quantity_delta_min < 0) OR (transaction_type IN ('PURCHASE', 'RETURN') AND quantity_delta_min > 0) OR transaction_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_direction_valid"),
+        CheckConstraint("(transaction_type = 'DISPENSE' AND quantity_delta_min_unit < 0) OR (transaction_type IN ('PURCHASE', 'RETURN') AND quantity_delta_min_unit > 0) OR transaction_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_direction_valid"),
     )
 
 

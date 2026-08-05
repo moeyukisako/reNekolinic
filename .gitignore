@@ -1,7 +1,24 @@
-/.env.example
-/.pytest_cache
-/guideline.md
-/nekolinic_backend.egg-info
-/tests
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Python caches and build artefacts
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Local databases and server logs
+*.db
+*.sqlite
+*.sqlite3
+*.log
+
+guideline.md

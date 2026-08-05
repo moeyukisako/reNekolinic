@@ -1,0 +1,437 @@
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.application.auth import hash_password
+from app.infrastructure.database.models import User
+from app.infrastructure.database.session import SessionLocal
+from app.main import app
+
+
+def auth_headers(access_token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {access_token}"}
+
+
+@pytest.mark.postgres
+def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
+    """Exercise every currently exposed mutation chain against real PostgreSQL.
+
+    The fixture deliberately does not roll back or delete rows.  The printed UUIDs
+    and the expected state below are intended for manual database inspection after
+    the test completes:
+    - the active patient owns one medical record and one dispensed prescription;
+    - the merged duplicate is soft-deleted and points at the active patient;
+    - the batch has purchase + dispense + adjustment inventory transactions;
+    - the payment and purchase receipt are paid/received;
+    - audit_logs contains API changes with operator IDs (the bootstrap admin insert
+      is direct SQL and therefore has no audit context).
+    """
+    del postgres_database_url  # The application reads the same development .env.
+    suffix = uuid4().hex[:12]
+    admin_password = "AdminPassword123!"
+    doc_password = "DoctorPassword123!"
+    nurse_password = "NursePassword123!"
+
+    admin_username = f"workflow-admin-{suffix}"
+    with SessionLocal() as session:
+        admin = User(
+            username=admin_username,
+            password_hash=hash_password(admin_password),
+            real_name="Workflow Admin",
+            role="admin",
+        )
+        session.add(admin)
+        session.commit()
+        admin_id = admin.id
+
+    with TestClient(app) as client:
+        def request(method: str, path: str, token: str, expected: int, **kwargs):
+            headers = auth_headers(token)
+            headers.update(kwargs.pop("headers", {}))
+            response = client.request(method, path, headers=headers, **kwargs)
+            assert response.status_code == expected, response.text
+            return response
+
+        login = client.post(
+            "/api/v1/auth/login",
+            json={"username": admin_username, "password": admin_password},
+        )
+        assert login.status_code == 200, login.text
+        admin_tokens = login.json()
+        admin_token = admin_tokens["access_token"]
+
+        refresh = client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": admin_tokens["refresh_token"]},
+        )
+        assert refresh.status_code == 200, refresh.text
+        refreshed_admin_tokens = refresh.json()
+        assert refreshed_admin_tokens["refresh_token"] != admin_tokens["refresh_token"]
+
+        doc = request(
+            "POST",
+            "/api/v1/users",
+            admin_token,
+            201,
+            json={
+                "username": f"workflow-doc-{suffix}",
+                "password": doc_password,
+                "real_name": "Workflow Doctor",
+                "role": "doc",
+            },
+        ).json()
+        nurse = request(
+            "POST",
+            "/api/v1/users",
+            admin_token,
+            201,
+            json={
+                "username": f"workflow-nurse-{suffix}",
+                "password": nurse_password,
+                "real_name": "Workflow Nurse",
+                "role": "nurse",
+            },
+        ).json()
+
+        doc_login = client.post(
+            "/api/v1/auth/login",
+            json={"username": f"workflow-doc-{suffix}", "password": doc_password},
+        )
+        nurse_login = client.post(
+            "/api/v1/auth/login",
+            json={"username": f"workflow-nurse-{suffix}", "password": nurse_password},
+        )
+        assert doc_login.status_code == nurse_login.status_code == 200
+        doc_token = doc_login.json()["access_token"]
+        nurse_token = nurse_login.json()["access_token"]
+        nurse_refresh_token = nurse_login.json()["refresh_token"]
+
+        patient = request(
+            "POST",
+            "/api/v1/patients",
+            admin_token,
+            201,
+            json={"name": f"Workflow Patient {suffix}", "gender": "MALE", "phone": "13800000000"},
+        ).json()
+        patient_id = patient["id"]
+        request(
+            "PATCH",
+            f"/api/v1/patients/{patient_id}",
+            admin_token,
+            200,
+            json={"phone": "13900000000"},
+        )
+        request(
+            "POST",
+            f"/api/v1/patients/{patient_id}/medical-records",
+            admin_token,
+            201,
+            json={"diagnosis": "Workflow diagnosis", "details": {"source": "integration-test"}},
+        )
+
+        drug = request(
+            "POST",
+            "/api/v1/inventory/drugs",
+            admin_token,
+            201,
+            json={
+                "generic_name": f"Workflow Drug {suffix}",
+                "product_name": "Workflow Tablet",
+                "manufacturer_name": "Nekolinic Test Manufacturer",
+                "dosage_form": "tablet",
+                "package_unit": "box",
+                "min_unit": "tablet",
+                "package_size": 10,
+                "specification": "10mg",
+            },
+        ).json()
+        drug_id = drug["id"]
+        batch = request(
+            "POST",
+            f"/api/v1/inventory/drugs/{drug_id}/batches",
+            admin_token,
+            201,
+            json={
+                "batch_number": f"WF-{suffix}",
+                "expire_date": "2035-01-01",
+                "purchase_price": "1.00",
+                "retail_price": "2.00",
+            },
+        ).json()
+        batch_id = batch["id"]
+
+        request(
+            "POST",
+            "/api/v1/purchase-receipts",
+            nurse_token,
+            404,
+            json={
+                "receipt_no": f"WF-ROLLBACK-{suffix}",
+                "supplier_name": "Rollback Supplier",
+                "items": [
+                    {"drug_id": drug_id, "batch_id": batch_id, "quantity_min_unit": 7, "unit_price": "1.00"},
+                    {"drug_id": drug_id, "batch_id": str(uuid4()), "quantity_min_unit": 3, "unit_price": "1.00"},
+                ],
+            },
+        )
+        batches_after_failed_purchase = request(
+            "GET",
+            f"/api/v1/inventory/drugs/{drug_id}/batches",
+            admin_token,
+            200,
+        ).json()
+        assert next(item for item in batches_after_failed_purchase["items"] if item["id"] == batch_id)["available_quantity_min"] == 0
+
+        purchase = request(
+            "POST",
+            "/api/v1/purchase-receipts",
+            nurse_token,
+            201,
+            json={
+                "receipt_no": f"WF-RECEIPT-{suffix}",
+                "supplier_name": "Workflow Supplier",
+                "items": [{"drug_id": drug_id, "batch_id": batch_id, "quantity_min_unit": 20, "unit_price": "1.00"}],
+            },
+        ).json()
+        purchase_id = purchase["receipt_id"]
+        purchase_read = request(
+            "GET",
+            f"/api/v1/purchase-receipts/{purchase_id}",
+            doc_token,
+            200,
+        ).json()
+        assert purchase_read["receipt_id"] == purchase_id
+        assert purchase_read["items"][0]["quantity_min_unit"] == 20
+
+        prescription = request(
+            "POST",
+            "/api/v1/prescriptions",
+            doc_token,
+            201,
+            json={
+                "prescription_no": f"WF-RX-{suffix}",
+                "patient_id": patient_id,
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 6, "usage": "twice daily"}],
+                "usage_summary": "Workflow usage",
+            },
+        ).json()
+        prescription_id = prescription["id"]
+        request(
+            "PATCH",
+            f"/api/v1/prescriptions/{prescription_id}",
+            doc_token,
+            200,
+            json={
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 6, "usage": "after meals"}],
+                "usage_summary": "Updated workflow usage",
+            },
+        )
+        confirmed = request("POST", f"/api/v1/prescriptions/{prescription_id}/confirm", doc_token, 200).json()
+        amount = str(Decimal(str(confirmed["total_amount"])))
+        request(
+            "POST",
+            f"/api/v1/prescriptions/{prescription_id}/payments",
+            nurse_token,
+            201,
+            json={"order_no": f"WF-PAY-{suffix}", "amount": amount, "channel": "cash"},
+        )
+        payment_read = request(
+            "GET",
+            f"/api/v1/prescriptions/{prescription_id}/payments",
+            doc_token,
+            200,
+        ).json()
+        assert payment_read["status"] == "PAID"
+        dispense = request(
+            "POST",
+            f"/api/v1/prescriptions/{prescription_id}/dispense",
+            nurse_token,
+            200,
+            headers={"Idempotency-Key": f"WF-DISPENSE-{suffix}"},
+        )
+        assert dispense.json()["status"] == "DISPENSED"
+
+        concurrent_rx = request(
+            "POST",
+            "/api/v1/prescriptions",
+            doc_token,
+            201,
+            json={
+                "prescription_no": f"WF-CONCURRENT-{suffix}",
+                "patient_id": patient_id,
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 2}],
+            },
+        ).json()
+        concurrent_rx_id = concurrent_rx["id"]
+        concurrent_detail = request(
+            "GET",
+            f"/api/v1/prescriptions/{concurrent_rx_id}",
+            doc_token,
+            200,
+        ).json()
+        concurrent_item_id = concurrent_detail["items"][0]["id"]
+        concurrent_confirmed = request(
+            "POST",
+            f"/api/v1/prescriptions/{concurrent_rx_id}/confirm",
+            doc_token,
+            200,
+        ).json()
+        request(
+            "POST",
+            f"/api/v1/prescriptions/{concurrent_rx_id}/payments",
+            nurse_token,
+            201,
+            json={
+                "order_no": f"WF-CONCURRENT-PAY-{suffix}",
+                "amount": str(Decimal(str(concurrent_confirmed["total_amount"]))),
+                "channel": "cash",
+            },
+        )
+
+        def concurrent_dispense(key: str) -> int:
+            with TestClient(app) as concurrent_client:
+                response = concurrent_client.post(
+                    f"/api/v1/prescriptions/{concurrent_rx_id}/dispense",
+                    headers={**auth_headers(nurse_token), "Idempotency-Key": key},
+                )
+                return response.status_code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            statuses = list(
+                executor.map(
+                    concurrent_dispense,
+                    [f"WF-CONCURRENT-A-{suffix}", f"WF-CONCURRENT-B-{suffix}"],
+                )
+            )
+        assert sorted(statuses) == [200, 409]
+
+        concurrent_transactions = request(
+            "GET",
+            f"/api/v1/inventory/transactions?batch_id={batch_id}",
+            admin_token,
+            200,
+        ).json()
+        assert sum(
+            1
+            for item in concurrent_transactions["items"]
+            if item["source_id"] == concurrent_item_id and item["quantity_delta_min_unit"] == -2
+        ) == 1
+
+        duplicate = request(
+            "POST",
+            "/api/v1/patients",
+            admin_token,
+            201,
+            json={"name": f"Workflow Duplicate {suffix}", "gender": "FEMALE"},
+        ).json()
+        duplicate_id = duplicate["id"]
+        request(
+            "POST",
+            f"/api/v1/patients/{duplicate_id}/medical-records",
+            admin_token,
+            201,
+            json={"diagnosis": "Duplicate history"},
+        )
+        duplicate_rx = request(
+            "POST",
+            "/api/v1/prescriptions",
+            doc_token,
+            201,
+            json={
+                "prescription_no": f"WF-CANCEL-{suffix}",
+                "patient_id": duplicate_id,
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 1}],
+            },
+        ).json()
+        request(
+            "POST",
+            f"/api/v1/prescriptions/{duplicate_rx['id']}/cancel",
+            nurse_token,
+            204,
+            json={"reason": "Duplicate workflow prescription"},
+        )
+        request(
+            "POST",
+            f"/api/v1/patients/{patient_id}/merge/{duplicate_id}",
+            admin_token,
+            200,
+        )
+        request(
+            "GET",
+            f"/api/v1/patients/{duplicate_id}/medical-records",
+            admin_token,
+            404,
+        )
+
+        request(
+            "POST",
+            "/api/v1/inventory/adjustments",
+            admin_token,
+            201,
+            json={
+                "reason": "Workflow stock correction",
+                "items": [{"batch_id": batch_id, "quantity_delta_min_unit": 2}],
+            },
+        )
+        transactions = request(
+            "GET",
+            f"/api/v1/inventory/transactions?batch_id={batch_id}",
+            admin_token,
+            200,
+        ).json()
+        deltas = [item["quantity_delta_min_unit"] for item in transactions["items"]]
+        assert 20 in deltas
+        assert -6 in deltas
+        assert 2 in deltas
+        request(
+            "PATCH",
+            f"/api/v1/users/{doc['id']}/status",
+            admin_token,
+            200,
+            json={"is_active": False},
+        )
+
+        password_change = client.post(
+            "/api/v1/auth/change-password",
+            headers=auth_headers(nurse_token),
+            json={"current_password": nurse_password, "new_password": "NursePassword456!"},
+        )
+        assert password_change.status_code == 204, password_change.text
+        revoked_after_password_change = client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": nurse_refresh_token},
+        )
+        assert revoked_after_password_change.status_code == 401
+
+        audit_logs = request("GET", "/api/v1/operations/audit-logs", admin_token, 200).json()
+        assert audit_logs["total"] > 0
+        assert all("password_hash" not in (item["before_data"] or {}) for item in audit_logs["items"])
+        assert all("password_hash" not in (item["after_data"] or {}) for item in audit_logs["items"])
+
+        request(
+            "POST",
+            "/api/v1/auth/logout",
+            admin_token,
+            204,
+            json={"refresh_token": refreshed_admin_tokens["refresh_token"]},
+        )
+        revoked_after_logout = client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": refreshed_admin_tokens["refresh_token"]},
+        )
+        assert revoked_after_logout.status_code == 401
+
+        print(
+            {
+                "admin_id": str(admin_id),
+                "patient_id": patient_id,
+                "drug_id": drug_id,
+                "batch_id": batch_id,
+                "prescription_id": prescription_id,
+                "duplicate_patient_id": duplicate_id,
+                "audit_log_total": audit_logs["total"],
+            }
+        )

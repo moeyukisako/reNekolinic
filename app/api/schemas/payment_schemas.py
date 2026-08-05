@@ -1,3 +1,4 @@
+from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -19,6 +20,8 @@ class PaymentResponse(BaseModel):
     amount: Decimal
     channel: str
     status: str
+    paid_at: datetime
+    operator_id: UUID
 
 
 class PrescriptionCancellationRequest(BaseModel):
