@@ -9,7 +9,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     jwt_secret: str
     jwt_algorithm: str = "HS256"
-    access_token_minutes: int = 240
+    access_token_minutes: int = 30
     refresh_token_days: int = 30
     model_config = SettingsConfigDict(
         env_file=Path(__file__).resolve().parents[2] / ".env",

@@ -69,7 +69,7 @@ class DispensePrescriptionService:
         assert_prescription_transition(prescription.status, PrescriptionStatus.DISPENSED)
         if not prescription.items:
             raise EmptyPrescriptionError(f"Prescription {prescription_id} has no items.")
-        for item in prescription.items:
+        for item in sorted(prescription.items, key=lambda value: (str(value.drug_id), str(value.id))):
             if item.quantity_min_unit <= 0:
                 raise InvalidDispenseQuantityError(f"Prescription item {item.id} has an invalid quantity.")
             reserved_dispense = getattr(self._inventory, "dispense_reserved", None)

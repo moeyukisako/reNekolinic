@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 
 class PurchaseNewBatchRequest(BaseModel):
@@ -12,20 +12,13 @@ class PurchaseNewBatchRequest(BaseModel):
 
 class PurchaseItemRequest(BaseModel):
     drug_id: UUID
-    batch_id: UUID | None = None
-    new_batch: PurchaseNewBatchRequest | None = None
+    new_batch: PurchaseNewBatchRequest
     quantity_min_unit: int = Field(gt=0)
     unit_price: Decimal = Field(ge=0)
 
-    @model_validator(mode="after")
-    def require_one_batch_source(self):
-        if (self.batch_id is None) == (self.new_batch is None):
-            raise ValueError("Provide exactly one of batch_id or new_batch.")
-        return self
-
 
 class PurchaseReceiptRequest(BaseModel):
-    receipt_no: str = Field(min_length=1, max_length=50)
+    receipt_no: str | None = Field(default=None, min_length=1, max_length=50)
     supplier_name: str = Field(min_length=1, max_length=200)
     items: list[PurchaseItemRequest] = Field(min_length=1)
 
@@ -50,4 +43,13 @@ class PurchaseReceiptResponse(BaseModel):
     operator_id: UUID
     operator_name: str | None = None
     status: str
+    total_amount: Decimal
+    attachments: list[dict] = Field(default_factory=list)
     items: list[PurchaseReceiptItemResponse]
+
+
+class PurchaseAttachmentResponse(BaseModel):
+    name: str
+    url: str
+    size: int
+    content_type: str | None = None

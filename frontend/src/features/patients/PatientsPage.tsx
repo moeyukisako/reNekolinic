@@ -14,6 +14,8 @@ import { EmptyText as Empty } from '../../shared/components/EmptyText';
 
 type PatientForm = { name: string; gender: string; phone?: string; id_card?: string };
 type RecordForm = { chief_complaint?: string; diagnosis?: string; notes?: string };
+type MedicalRecord = { id: string; diagnosis?: string | null; chief_complaint?: string | null; details?: { notes?: string }; created_at: string };
+type PrescriptionSummary = { id: string; prescription_no: string; patient_name?: string | null; doctor_name?: string | null; status: string; total_amount: number };
 
 export function PatientsPage() {
   const { t } = useTranslation();

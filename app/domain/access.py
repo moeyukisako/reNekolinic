@@ -15,6 +15,7 @@ PERM_PAYMENT_READ = "payment:read"  # Read payment details
 PERM_PAYMENT_CREATE = "payment:create"  # Create payment
 PERM_PURCHASE_READ = "purchase:read"  # Read purchase details
 PERM_PURCHASE_RECEIVE = "purchase:receive"  # Receive stock
+PERM_PURCHASE_RETURN = "purchase:return"  # Return stock to supplier
 PERM_SYSTEM_CONFIG = "system:config"  # Manage system configuration
 PERM_PATIENT_READ = "patient:read"
 PERM_PATIENT_CREATE = "patient:create"
@@ -25,8 +26,15 @@ PERM_MEDICAL_RECORD_CREATE = "medical_record:create"
 PERM_PRESCRIPTION_READ = "prescription:read"
 PERM_INVENTORY_READ = "inventory:read"
 PERM_DRUG_PRICE_UPDATE = "drug:price_update"
+PERM_PRESCRIPTION_RETURN = "prescription:return"  # Process patient medication returns/refunds
+PERM_INVENTORY_ADJUSTMENT_READ = "inventory:adjustment_read"  # Read inventory adjustment history
+PERM_INVENTORY_ADJUSTMENT_CREATE = "inventory:adjustment_create"  # Create inventory adjustments
+PERM_INVENTORY_ADJUSTMENT_REVERSE = "inventory:adjustment_reverse"  # Reverse an inventory adjustment
 PERM_AUDIT_READ = "audit:read"  # Read immutable audit history
 PERM_USER_MANAGE = "user:manage"  # Create, activate, and authorize users
+PERM_WORKFLOW_READ = "workflow:read"  # GET /workflow/tasks, /workflow/tasks/{id}, /workflow/stream
+PERM_WORKFLOW_CLAIM = "workflow:claim"  # POST /workflow/tasks/{id}/claim
+PERM_WORKFLOW_RESOLVE = "workflow:resolve"  # POST /workflow/tasks/{id}/resolve and /cancel
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
@@ -45,6 +53,10 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_MEDICAL_RECORD_READ,
             PERM_MEDICAL_RECORD_CREATE,
             PERM_INVENTORY_READ,
+            PERM_INVENTORY_ADJUSTMENT_READ,
+            PERM_WORKFLOW_READ,
+            PERM_WORKFLOW_CLAIM,
+            PERM_WORKFLOW_RESOLVE,
         }
     ),
     Role.NURSE: frozenset(
@@ -54,6 +66,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_DRUG_DISPENSE,
             PERM_PAYMENT_CREATE,
             PERM_PURCHASE_RECEIVE,
+            PERM_PURCHASE_RETURN,
             PERM_PATIENT_READ,
             PERM_PATIENT_CREATE,
             PERM_PATIENT_UPDATE,
@@ -61,6 +74,13 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_MEDICAL_RECORD_READ,
             PERM_MEDICAL_RECORD_CREATE,
             PERM_INVENTORY_READ,
+            PERM_PRESCRIPTION_RETURN,
+            PERM_INVENTORY_ADJUSTMENT_READ,
+            PERM_INVENTORY_ADJUSTMENT_CREATE,
+            PERM_INVENTORY_ADJUSTMENT_REVERSE,
+            PERM_WORKFLOW_READ,
+            PERM_WORKFLOW_CLAIM,
+            PERM_WORKFLOW_RESOLVE,
         }
     ),
     Role.ADMIN: frozenset(
@@ -72,6 +92,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_PAYMENT_CREATE,
             PERM_PURCHASE_READ,
             PERM_PURCHASE_RECEIVE,
+            PERM_PURCHASE_RETURN,
             PERM_SYSTEM_CONFIG,
             PERM_PATIENT_READ,
             PERM_PATIENT_CREATE,
@@ -82,8 +103,15 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_PRESCRIPTION_READ,
             PERM_INVENTORY_READ,
             PERM_DRUG_PRICE_UPDATE,
+            PERM_PRESCRIPTION_RETURN,
+            PERM_INVENTORY_ADJUSTMENT_READ,
+            PERM_INVENTORY_ADJUSTMENT_CREATE,
+            PERM_INVENTORY_ADJUSTMENT_REVERSE,
             PERM_AUDIT_READ,
             PERM_USER_MANAGE,
+            PERM_WORKFLOW_READ,
+            PERM_WORKFLOW_CLAIM,
+            PERM_WORKFLOW_RESOLVE,
         }
     ),
 }
@@ -97,6 +125,7 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_PAYMENT_CREATE: "Create prescription payments.",
     PERM_PURCHASE_READ: "Read purchase receipt details.",
     PERM_PURCHASE_RECEIVE: "Receive purchase stock.",
+    PERM_PURCHASE_RETURN: "Return received stock to a supplier.",
     PERM_SYSTEM_CONFIG: "Manage users and system configuration.",
     PERM_PATIENT_READ: "Read active patient records.",
     PERM_PATIENT_CREATE: "Create patient records.",
@@ -107,8 +136,15 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_PRESCRIPTION_READ: "Read prescriptions within the permitted data scope.",
     PERM_INVENTORY_READ: "Read drugs, batches, inventory balances, and transactions.",
     PERM_DRUG_PRICE_UPDATE: "Update one drug's retail price across all batches.",
+    PERM_PRESCRIPTION_RETURN: "Process patient medication returns and refunds.",
+    PERM_INVENTORY_ADJUSTMENT_READ: "Read inventory adjustment history within the permitted scope.",
+    PERM_INVENTORY_ADJUSTMENT_CREATE: "Create inventory adjustments with a recorded reason.",
+    PERM_INVENTORY_ADJUSTMENT_REVERSE: "Reverse an inventory adjustment with a reason.",
     PERM_AUDIT_READ: "Read and filter immutable audit history.",
     PERM_USER_MANAGE: "Create users and manage their status and permissions.",
+    PERM_WORKFLOW_READ: "Read current workflow tasks and subscribe to task updates.",
+    PERM_WORKFLOW_CLAIM: "Atomically claim an open workflow task for the current operator.",
+    PERM_WORKFLOW_RESOLVE: "Resolve or cancel a workflow task after its business action is complete.",
 }
 
 

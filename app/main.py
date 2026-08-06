@@ -1,5 +1,8 @@
 import logging
 import time
+import asyncio
+import os
+from contextlib import asynccontextmanager
 from uuid import UUID
 from pathlib import Path
 
@@ -26,6 +29,8 @@ from app.domain.exceptions import DomainError
 from app.shared.ids import uuid7
 from app.shared.logging import configure_logging
 from app.infrastructure.database.session import get_engine
+from app.application.workflow_listener import listen_workflow_outbox
+from app.api.v1.endpoints.workflow import router as workflow_router
 
 logger = logging.getLogger(__name__)
 configure_logging()
@@ -57,7 +62,19 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         return response
 
 
-app = FastAPI(title="Nekolinic API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    stop_event = asyncio.Event()
+    listener_task = asyncio.create_task(listen_workflow_outbox(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        listener_task.cancel()
+        await asyncio.gather(listener_task, return_exceptions=True)
+
+
+app = FastAPI(title="Nekolinic API", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -79,6 +96,7 @@ app.include_router(users_router, prefix="/api/v1")
 app.include_router(inventory_router, prefix="/api/v1")
 app.include_router(operations_router, prefix="/api/v1")
 app.include_router(backgrounds_router, prefix="/api/v1")
+app.include_router(workflow_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["system"])
@@ -99,11 +117,39 @@ def database_health_check() -> dict[str, str]:
     return {"status": "ok", "database": "ok"}
 
 
+@app.get("/api/v1/system/health", tags=["system"])
+def api_health_check() -> dict[str, str]:
+    """Authenticated frontend-friendly health summary; safe to expose as read-only status."""
+    try:
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return {"status": "degraded", "database": "unavailable", "version": app.version}
+    return {"status": "ok", "database": "ok", "version": app.version}
+
+
+@app.get("/api/v1/system/version", tags=["system"])
+def version_information() -> dict[str, str | bool]:
+    """Deployment hook for future release/update checks without coupling to GitHub APIs."""
+    latest_version = os.getenv("NEKOLINIC_LATEST_VERSION", app.version)
+    repository = "https://github.com/moeyukisako/reNekolinic"
+    return {
+        "current_version": app.version,
+        "latest_version": latest_version,
+        "update_available": latest_version != app.version,
+        "repository": repository,
+        "release_url": os.getenv("NEKOLINIC_RELEASE_URL", f"{repository}/releases"),
+    }
+
+
 # In production, `npm run build` creates frontend/dist and FastAPI can serve it.
 # During development Vite remains the preferred server and proxies /api here.
 frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 background_public = Path(__file__).resolve().parents[1] / "frontend" / "public" / "backgrounds"
+purchase_attachment_public = Path(__file__).resolve().parents[1] / "frontend" / "public" / "purchase-attachments"
 background_public.mkdir(parents=True, exist_ok=True)
+purchase_attachment_public.mkdir(parents=True, exist_ok=True)
 app.mount("/backgrounds", StaticFiles(directory=background_public), name="backgrounds")
+app.mount("/purchase-attachments", StaticFiles(directory=purchase_attachment_public), name="purchase-attachments")
 if frontend_dist.is_dir():
     app.mount("/", SPAStaticFiles(directory=frontend_dist, html=True), name="frontend")

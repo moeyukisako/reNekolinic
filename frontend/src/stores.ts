@@ -37,7 +37,7 @@ export const useAuth = create<AuthState>((set) => ({
 
 type Preferences = {
   theme: 'light' | 'dark';
-  language: 'zh-CN' | 'en-US';
+  language: 'zh-CN' | 'en-US' | 'ja-JP';
   pageSize: number;
   backgroundImage: string;
   backgroundBrightness: number;
@@ -57,11 +57,15 @@ type Preferences = {
   setBackgroundRotationImages: (images: string[]) => void;
   setBackgroundRotationEnabled: (enabled: boolean) => void;
   setBackgroundRotationInterval: (interval: number) => void;
+  setStorageScope: (userId?: string) => void;
 };
+
+let preferenceScope = 'anonymous';
+const preferenceKey = (key: string) => `nekolinic:${preferenceScope}:${key}`;
 
 function readBackgroundRotationImages(): string[] {
   try {
-    const value = JSON.parse(localStorage.getItem('background_rotation_images') || '[]');
+    const value = JSON.parse(localStorage.getItem(preferenceKey('background_rotation_images')) || '[]');
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
   } catch {
     return [];
@@ -69,31 +73,46 @@ function readBackgroundRotationImages(): string[] {
 }
 
 export const usePreferences = create<Preferences>((set) => ({
-  theme: (localStorage.getItem('theme') as 'light' | 'dark') || 'light',
-  language: (localStorage.getItem('language') as 'zh-CN' | 'en-US') || 'zh-CN',
-  pageSize: Number(localStorage.getItem('page_size') || 20),
-  backgroundImage: localStorage.getItem('background_image') || '',
-  backgroundBrightness: Number(localStorage.getItem('background_brightness') || 100),
-  backgroundBlur: Number(localStorage.getItem('background_blur') ?? import.meta.env.VITE_APP_BACKGROUND_BLUR ?? 0),
-  backgroundOverlayStrength: Number(localStorage.getItem('background_overlay_strength') || 18),
+  theme: (localStorage.getItem(preferenceKey('theme')) as 'light' | 'dark') || 'light',
+  language: (localStorage.getItem(preferenceKey('language')) as 'zh-CN' | 'en-US' | 'ja-JP') || 'zh-CN',
+  pageSize: Number(localStorage.getItem(preferenceKey('page_size')) || 20),
+  backgroundImage: localStorage.getItem(preferenceKey('background_image')) || '/backgrounds/default.png',
+  backgroundBrightness: Number(localStorage.getItem(preferenceKey('background_brightness')) || 100),
+  backgroundBlur: Number(localStorage.getItem(preferenceKey('background_blur')) ?? import.meta.env.VITE_APP_BACKGROUND_BLUR ?? 0),
+  backgroundOverlayStrength: Number(localStorage.getItem(preferenceKey('background_overlay_strength')) || 18),
   backgroundRotationImages: readBackgroundRotationImages(),
-  backgroundRotationEnabled: localStorage.getItem('background_rotation_enabled') === 'true',
-  backgroundRotationInterval: Number(localStorage.getItem('background_rotation_interval') || 30),
+  backgroundRotationEnabled: localStorage.getItem(preferenceKey('background_rotation_enabled')) === 'true',
+  backgroundRotationInterval: Number(localStorage.getItem(preferenceKey('background_rotation_interval')) || 30),
   toggleTheme: () => set((state) => {
     const theme = state.theme === 'light' ? 'dark' : 'light';
-    localStorage.setItem('theme', theme);
+    localStorage.setItem(preferenceKey('theme'), theme);
     return { theme };
   }),
-  setTheme: (theme) => { localStorage.setItem('theme', theme); set({ theme }); },
-  setLanguage: (language) => { localStorage.setItem('language', language); void i18n.changeLanguage(language); set({ language }); },
-  setPageSize: (pageSize) => { localStorage.setItem('page_size', String(pageSize)); set({ pageSize }); },
-  setBackgroundImage: (backgroundImage) => { localStorage.setItem('background_image', backgroundImage); set({ backgroundImage }); },
-  setBackgroundBrightness: (backgroundBrightness) => { localStorage.setItem('background_brightness', String(backgroundBrightness)); set({ backgroundBrightness }); },
-  setBackgroundBlur: (backgroundBlur) => { localStorage.setItem('background_blur', String(backgroundBlur)); set({ backgroundBlur }); },
-  setBackgroundOverlayStrength: (backgroundOverlayStrength) => { localStorage.setItem('background_overlay_strength', String(backgroundOverlayStrength)); set({ backgroundOverlayStrength }); },
-  setBackgroundRotationImages: (backgroundRotationImages) => { localStorage.setItem('background_rotation_images', JSON.stringify(backgroundRotationImages)); set({ backgroundRotationImages }); },
-  setBackgroundRotationEnabled: (backgroundRotationEnabled) => { localStorage.setItem('background_rotation_enabled', String(backgroundRotationEnabled)); set({ backgroundRotationEnabled }); },
-  setBackgroundRotationInterval: (backgroundRotationInterval) => { localStorage.setItem('background_rotation_interval', String(backgroundRotationInterval)); set({ backgroundRotationInterval }); },
+  setTheme: (theme) => { localStorage.setItem(preferenceKey('theme'), theme); set({ theme }); },
+  setLanguage: (language) => { localStorage.setItem(preferenceKey('language'), language); void i18n.changeLanguage(language); set({ language }); },
+  setPageSize: (pageSize) => { localStorage.setItem(preferenceKey('page_size'), String(pageSize)); set({ pageSize }); },
+  setBackgroundImage: (backgroundImage) => { localStorage.setItem(preferenceKey('background_image'), backgroundImage); set({ backgroundImage }); },
+  setBackgroundBrightness: (backgroundBrightness) => { localStorage.setItem(preferenceKey('background_brightness'), String(backgroundBrightness)); set({ backgroundBrightness }); },
+  setBackgroundBlur: (backgroundBlur) => { localStorage.setItem(preferenceKey('background_blur'), String(backgroundBlur)); set({ backgroundBlur }); },
+  setBackgroundOverlayStrength: (backgroundOverlayStrength) => { localStorage.setItem(preferenceKey('background_overlay_strength'), String(backgroundOverlayStrength)); set({ backgroundOverlayStrength }); },
+  setBackgroundRotationImages: (backgroundRotationImages) => { localStorage.setItem(preferenceKey('background_rotation_images'), JSON.stringify(backgroundRotationImages)); set({ backgroundRotationImages }); },
+  setBackgroundRotationEnabled: (backgroundRotationEnabled) => { localStorage.setItem(preferenceKey('background_rotation_enabled'), String(backgroundRotationEnabled)); set({ backgroundRotationEnabled }); },
+  setBackgroundRotationInterval: (backgroundRotationInterval) => { localStorage.setItem(preferenceKey('background_rotation_interval'), String(backgroundRotationInterval)); set({ backgroundRotationInterval }); },
+  setStorageScope: (userId) => {
+    preferenceScope = userId || 'anonymous';
+    set({
+      theme: (localStorage.getItem(preferenceKey('theme')) as 'light' | 'dark') || 'light',
+      language: (localStorage.getItem(preferenceKey('language')) as 'zh-CN' | 'en-US' | 'ja-JP') || 'zh-CN',
+      pageSize: Number(localStorage.getItem(preferenceKey('page_size')) || 20),
+      backgroundImage: localStorage.getItem(preferenceKey('background_image')) || '/backgrounds/default.png',
+      backgroundBrightness: Number(localStorage.getItem(preferenceKey('background_brightness')) || 100),
+      backgroundBlur: Number(localStorage.getItem(preferenceKey('background_blur')) || 0),
+      backgroundOverlayStrength: Number(localStorage.getItem(preferenceKey('background_overlay_strength')) || 18),
+      backgroundRotationImages: readBackgroundRotationImages(),
+      backgroundRotationEnabled: localStorage.getItem(preferenceKey('background_rotation_enabled')) === 'true',
+      backgroundRotationInterval: Number(localStorage.getItem(preferenceKey('background_rotation_interval')) || 30),
+    });
+  },
 }));
 
 export type AppNotification = { id: string; title: string; message: string; level: 'info' | 'success' | 'warning' | 'error'; createdAt: string };

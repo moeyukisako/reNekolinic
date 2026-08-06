@@ -32,6 +32,7 @@ import {
   UserPlus,
   UserRound,
   Users,
+  Info,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -54,7 +55,7 @@ type CreateUserValues = {
   permissions: string[];
 };
 
-type SettingsSection = 'appearance' | 'account' | 'users' | 'security';
+type SettingsSection = 'appearance' | 'account' | 'users' | 'security' | 'about';
 
 type BackgroundItem = { name: string; url: string };
 
@@ -120,6 +121,17 @@ export function SettingsPage() {
   const backgrounds = useQuery<{ items: BackgroundItem[] }>({
     queryKey: ['background-gallery'],
     queryFn: async () => (await api.get('/backgrounds')).data,
+  });
+  const serviceHealth = useQuery<{ status: string; database: string; version: string }>({
+    queryKey: ['service-health'],
+    queryFn: async () => (await api.get('/system/health')).data,
+    enabled: activeSection === 'about',
+    retry: 1,
+  });
+  const versionInfo = useQuery<{ current_version: string; latest_version: string; update_available: boolean; repository: string; release_url: string }>({
+    queryKey: ['version-information'],
+    queryFn: async () => (await api.get('/system/version')).data,
+    enabled: activeSection === 'about',
   });
 
   const savePreferences = useMutation({
@@ -337,6 +349,14 @@ export function SettingsPage() {
               <ShieldCheck size={18} />
               <span>{t('settings.security')}</span>
             </button>
+            <button
+              type="button"
+              className={activeSection === 'about' ? 'active' : ''}
+              onClick={() => setActiveSection('about')}
+            >
+              <Info size={18} />
+              <span>{t('settings.about')}</span>
+            </button>
           </nav>
         </aside>
 
@@ -382,15 +402,16 @@ export function SettingsPage() {
                     items: [
                       { key: 'zh-CN', label: t('common.languageChinese') },
                       { key: 'en-US', label: t('common.languageEnglish') },
+                      { key: 'ja-JP', label: t('common.languageJapanese') },
                     ],
                     onClick: ({ key }) => {
-                      const next = key as 'zh-CN' | 'en-US';
+                      const next = key as 'zh-CN' | 'en-US' | 'ja-JP';
                       setLanguage(next);
                       updatePreference({ language: next });
                     },
                   }}
                 >
-                  <Button>{language === 'zh-CN' ? t('common.languageChinese') : t('common.languageEnglish')} <ChevronDown size={14} /></Button>
+                  <Button>{language === 'zh-CN' ? t('common.languageChinese') : language === 'ja-JP' ? t('common.languageJapanese') : t('common.languageEnglish')} <ChevronDown size={14} /></Button>
                 </Dropdown>
               </div>
               <div className="settings-row">
@@ -524,6 +545,27 @@ export function SettingsPage() {
                 <Button danger icon={<LogOut size={16} />} disabled={logout.isPending} onClick={() => logout.mutate()}>
                   {t('settings.logout')}
                 </Button>
+              </div>
+            </section>
+          ) : null}
+
+          {activeSection === 'about' ? (
+            <section className="settings-section settings-about">
+              <div className="settings-main-header">
+                <Typography.Title level={3}>{t('settings.about')}</Typography.Title>
+                <Typography.Text type="secondary">{t('settings.aboutDescription')}</Typography.Text>
+              </div>
+              <div className="settings-about-grid">
+                <div className="settings-about-card"><strong>{t('settings.aboutProduct')}</strong><span>Nekolinic</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutVersion')}</strong><span>{versionInfo.data?.current_version || import.meta.env.VITE_APP_VERSION || '0.1.0'}</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutUpdate')}</strong><a href={versionInfo.data?.release_url || 'https://github.com/moeyukisako/reNekolinic/releases'} target="_blank" rel="noreferrer">{versionInfo.data?.update_available ? t('settings.aboutUpdateAvailable', { version: versionInfo.data.latest_version }) : t('settings.aboutUpToDate')}</a></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutService')}</strong><span className={serviceHealth.data?.status === 'ok' ? 'about-status-ok' : 'about-status-degraded'}>{serviceHealth.isPending ? t('settings.aboutChecking') : serviceHealth.data?.status === 'ok' ? t('settings.aboutOnline') : t('settings.aboutOffline')}</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutDatabase')}</strong><span className={serviceHealth.data?.database === 'ok' ? 'about-status-ok' : 'about-status-degraded'}>{serviceHealth.isPending ? t('settings.aboutChecking') : serviceHealth.data?.database === 'ok' ? t('settings.aboutConnected') : t('settings.aboutUnavailable')}</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutEnvironment')}</strong><span>{import.meta.env.MODE}</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutStack')}</strong><span>React · Vite · FastAPI · PostgreSQL</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutSecurity')}</strong><span>{t('settings.aboutSecurityValue')}</span></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutRepository')}</strong><a href="https://github.com/moeyukisako/reNekolinic" target="_blank" rel="noreferrer">moeyukisako/reNekolinic</a></div>
+                <div className="settings-about-card"><strong>{t('settings.aboutCopyright')}</strong><span>© {new Date().getFullYear()} moeyukisako</span></div>
               </div>
             </section>
           ) : null}

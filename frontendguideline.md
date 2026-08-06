@@ -13,12 +13,14 @@ src/
 ├── layouts/              # App shell, Header, Drawer, notifications
 ├── shared/               # Formatting and reusable page primitives
 ├── api.ts                # Axios instance and refresh interceptor
-├── i18n.ts               # Shared zh-CN/en-US resource dictionary and i18next initialization
+├── i18n.ts               # Shared zh-CN/en-US/ja-JP resource dictionary and i18next initialization
 ├── stores.ts             # Session, preferences, and transient notifications
 └── styles.css            # Global tokens, shell, and responsive foundations
 ```
 
 ## Architecture
+
+The API boundary is centralized in `src/api/client.ts` and `src/api/endpoints.ts`, with shared response/domain types under `src/types/`; `src/api.ts` is only a compatibility re-export. New feature code must not introduce `any` for API/domain data. Use a shared type or `unknown` with a narrow runtime guard.
 
 - React Query owns server state and cache; Zustand owns session, preferences, and transient UI state.
 - Axios attaches the access token and performs one-at-a-time refresh-token rotation after a `401`.
@@ -27,6 +29,7 @@ src/
 - Business modules should be added under `src/features/`; shared primitives belong under `src/shared/`.
 - The application shell is isolated in `src/layouts/AppLayout.tsx`; feature pages must not own global navigation, session cleanup, or API client configuration.
 - Feature API hooks stay beside their feature and use React Query keys scoped to that domain.
+- The dashboard work queue is backed by `/workflow/tasks` and `/workflow/stream`. SSE is only a live refresh signal; `workflow_tasks` and `notification_outbox` remain the durable sources of truth. Claim actions must handle HTTP 409 as a concurrent claim conflict and invalidate the task query after every claim, resolve, or cancellation.
 - Tables and detail views must use backend response fields as-is; do not duplicate or invent server state in Zustand.
 - Theme, language, and page-size preferences are loaded from `/api/v1/auth/preferences` after authentication. Local storage is only the startup cache; server preferences are authoritative. Ant Design component and table density stays at the default `middle` size and is not user-configurable.
 - Purchase and payment responses include `operator_name` resolved by the API. Detail views display the name and use the UUID only as a fallback.
@@ -34,7 +37,7 @@ src/
 - Audit history uses the admin-only `audit:read` permission. The Drawer hides the route without that permission, the route renders a plain `403 Unauthorized` state for direct unauthorized navigation, and the API remains the authoritative authorization boundary. Audit filters, ordering, and the single `YYYYMMDD-YYYYMMDD` time-range input live in the feed header. Audit records load in bounded API batches through an infinite query; the page grows naturally and has no frontend pagination or fixed-height table container.
 - User management uses the admin-only `user:manage` permission. `access.py` is the canonical permission catalog and role-default map; non-admin user overrides are persisted by the API and evaluated centrally by the same module. Administrator permissions are immutable and always resolve to the complete admin permission set. Deactivating a user revokes all of that user's refresh tokens in the same API transaction, so reactivation always requires a fresh login.
 - All fixed user-visible copy, accessible labels, validation messages, option labels, and notifications must use semantic keys from `src/i18n.ts`. Do not create feature-local copy objects or use translated source text as dictionary keys. Business data remains untranslated; enumerated statuses use the shared `status.*` mapping.
-- Language changes update i18next, Ant Design locale, date formatting, and currency formatting together. `usePreferences.setLanguage` is the single language mutation entry point.
+- Language changes update i18next, Ant Design locale, date formatting, and currency formatting together. `usePreferences.setLanguage` is the single language mutation entry point. Japanese is represented by `ja-JP` throughout the frontend and the user-preference API/database constraint.
 
 ## Visual System
 
@@ -42,7 +45,8 @@ src/
 - The navigation is a left Drawer opened by the hamburger, with a short transition, full-width icon-first items, a subtle selected surface, and a narrow left-edge current-page marker. The Drawer has no close button.
 - Login and the operational workspace share `AppBackground`: an optional cover image, an independently blurred image layer, a slowly animated gradient, and a restrained overlay. Content must never be placed inside the blurred layer.
 - Configure an optional background with `VITE_APP_BACKGROUND_IMAGE` and `VITE_APP_BACKGROUND_BLUR`. The image value may be an absolute URL or a Vite public-asset path; blur is clamped to `0-48px`. Without an image, the animated gradient remains the complete background.
-- Use Ant Design tokens rather than hard-coded colors. Supported preferences are light/dark and `zh-CN`/`en-US`.
+- Use Ant Design tokens rather than hard-coded colors. Supported preferences are light/dark and `zh-CN`/`en-US`/`ja-JP`.
+- Light mode uses a bright cyan/teal accent. Dark mode uses a deep plum background with a magenta accent around `#B30074`; shared CSS variables and Ant Design tokens must stay aligned.
 - Application-specific semantic colors are passed from Ant Design theme tokens into CSS custom properties. Drawer selection markers and feature surfaces must consume those variables instead of declaring component-local accent colors.
 - Empty collections and unavailable list content use `shared/components/EmptyText.tsx`. The global Ant Design empty renderer and feature-specific empty states display only `common.empty`, without illustrations or instructional placeholder copy.
 - Notifications are transient UI feedback, not audit records, and must not expose sensitive patient data.
@@ -81,6 +85,10 @@ Current interaction contracts:
 
 ## Local Development
 
+Audit history is admin-only, retained for one year, redacted for phone/ID/password fields, and exportable as UTF-8 CSV. Pharmacy adjustment history is visible through the inventory RBAC scope (admins see all; other permitted users see their own records). FEFO allocation is authoritative in the API: batch rows are locked in UUID order and allocated in expiry-date order.
+
+Preferences are namespaced by authenticated `user_id` in local storage. Before authentication the anonymous scope uses `/backgrounds/default.png`; if the asset is absent, `AppBackground` falls back to the animated gradient.
+
 Run the API and frontend as two processes:
 
 ```cmd
@@ -97,7 +105,7 @@ Open `http://127.0.0.1:5173`; do not open `frontend/index.html` directly with `f
 `src/styles.css` is intentionally a small global foundation for reset, shell, login, and responsive rules. It is suitable while the application has only a few shared surfaces. It should not become a permanent monolithic stylesheet: once a feature has its own view, move its styles beside that feature (for example `features/patients/patient-list.css`) and keep only tokens, primitives, and layout rules global. Prefer Ant Design tokens for component theming and CSS variables for semantic application colors.
 
 
-目前项目已经具备继续开发前端的基础：后端领域模型、RBAC、处方库存预占、支付确认、发药扣库、审计日志、软删除、前端路由和主题体系都已经形成，最近的完整流程测试也已经达到 `20 passed`，前端 TypeScript 和 Vite 构建通过。
+目前项目已经具备继续开发前端的基础：后端领域模型、RBAC、处方库存预占、支付确认、发药扣库、审计日志、软删除、前端路由和主题体系都已经形成；前端 TypeScript 和 Vite 构建通过，后端包含契约测试和 PostgreSQL 工作流测试。
 
 但它目前更接近“可进行内部开发和联调的 beta 版本”，还不适合直接投入真实诊所使用。欠缺主要集中在安全边界、并发一致性、业务闭环和前端工程化四个方面。
 
@@ -721,12 +729,9 @@ frontend/public/backgrounds
 
 ```text
 0001_initial_baseline.py
-0002_audit_triggers.py
-...
-0010_drug_retail_price.py
 ```
 
-如果这个项目确实还没有部署到任何正式环境，可以在进入正式版本前将当前 schema 压缩成一个新的 baseline。
+当前开发环境已经将完整 schema 压缩为 `0001_initial_baseline.py`；正式部署后不得删除或重写该基线。
 
 但不能简单直接删除迁移文件，因为当前开发数据库可能已经执行过这些迁移。
 

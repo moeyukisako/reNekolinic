@@ -1,5 +1,5 @@
 from decimal import Decimal
-from datetime import datetime
+from datetime import date, datetime
 from pydantic import BaseModel, Field
 from uuid import UUID
 
@@ -50,6 +50,15 @@ class PrescriptionItemResponse(BaseModel):
     snapshot_name: str
     snapshot_specification: str
     usage: str | None
+    batch_allocations: list["PrescriptionBatchAllocationResponse"] = Field(default_factory=list)
+
+
+class PrescriptionBatchAllocationResponse(BaseModel):
+    batch_id: UUID
+    batch_number: str
+    expire_date: date
+    quantity_min_unit: int
+    allocation_type: str
 
 
 class PrescriptionDetailResponse(PrescriptionResponse):

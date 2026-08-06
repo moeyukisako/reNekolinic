@@ -55,6 +55,23 @@ class InventoryAdjustmentRequest(BaseModel):
     items: list[InventoryAdjustmentItem] = Field(min_length=1)
 
 
+class InventoryAdjustmentResponse(BaseModel):
+    model_config = {"from_attributes": True}
+    id: UUID
+    reason: str
+    adjustment_type: str
+    status: str
+    operator_id: UUID
+    operator_name: str | None = None
+    created_at: datetime
+    reversed_at: datetime | None = None
+    reversal_reason: str | None = None
+
+
+class InventoryAdjustmentReversalRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class InventoryTransactionResponse(BaseModel):
     model_config = {"from_attributes": True}
     id: UUID
@@ -64,5 +81,6 @@ class InventoryTransactionResponse(BaseModel):
     source_type: str
     source_id: UUID
     operator_id: UUID
+    operator_name: str | None = None
     reason: str | None
     occurred_at: datetime

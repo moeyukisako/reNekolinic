@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
@@ -7,12 +7,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_database_session, require_permission
-from app.api.schemas.inventory_schemas import DrugCreateRequest, DrugResponse, DrugRetailPriceUpdateRequest, InventoryAdjustmentRequest, InventoryBatchCreateRequest, InventoryBatchResponse, InventoryTransactionResponse
+from app.api.schemas.inventory_schemas import DrugCreateRequest, DrugResponse, DrugRetailPriceUpdateRequest, InventoryAdjustmentRequest, InventoryAdjustmentResponse, InventoryAdjustmentReversalRequest, InventoryBatchCreateRequest, InventoryBatchResponse, InventoryTransactionResponse
 from app.api.schemas.operations_schemas import InventoryOverviewItem
 from app.api.schemas.pagination_schemas import PageResponse
 from app.domain.exceptions import DuplicateDrugSkuError, InvalidRequestError, ResourceNotFoundError
-from app.domain.access import PERM_DRUG_PRICE_UPDATE, PERM_INVENTORY_READ, PERM_SYSTEM_CONFIG
-from app.infrastructure.database.models import Drug, InventoryBatch, InventoryTransaction
+from app.domain.access import PERM_DRUG_PRICE_UPDATE, PERM_INVENTORY_ADJUSTMENT_CREATE, PERM_INVENTORY_ADJUSTMENT_REVERSE, PERM_INVENTORY_READ, PERM_SYSTEM_CONFIG
+from app.infrastructure.database.models import Drug, InventoryAdjustment, InventoryBatch, InventoryTransaction, User
+from app.application.workflow_service import notify_event, record_event
 
 router = APIRouter(prefix="/inventory", tags=["inventory"])
 
@@ -79,12 +80,19 @@ def update_drug_retail_price(
 
 
 @router.get("/transactions", response_model=PageResponse[InventoryTransactionResponse])
-def list_inventory_transactions(batch_id: UUID | None = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> PageResponse[InventoryTransactionResponse]:
+def list_inventory_transactions(batch_id: UUID | None = None, transaction_type: str | None = Query(default=None, max_length=20), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> PageResponse[InventoryTransactionResponse]:
     query = select(InventoryTransaction).order_by(InventoryTransaction.occurred_at.desc(), InventoryTransaction.id.desc())
     if batch_id is not None:
         query = query.where(InventoryTransaction.batch_id == batch_id)
+    if transaction_type is not None:
+        query = query.where(InventoryTransaction.transaction_type == transaction_type.upper())
+    if operator.role != "admin":
+        query = query.where(InventoryTransaction.operator_id == operator.id)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
-    return PageResponse(items=list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()), total=total, page=page, page_size=page_size)
+    rows = list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
+    operator_ids = {row.operator_id for row in rows}
+    operator_names = dict(session.execute(select(User.id, User.real_name).where(User.id.in_(operator_ids))).all()) if operator_ids else {}
+    return PageResponse(items=[{**InventoryTransactionResponse.model_validate(row).model_dump(), "operator_name": operator_names.get(row.operator_id)} for row in rows], total=total, page=page, page_size=page_size)
 
 
 @router.get("/overview", response_model=PageResponse[InventoryOverviewItem])
@@ -97,7 +105,7 @@ def inventory_overview(drug_id: UUID | None = None, expiring_before: date | None
     ordered = query.order_by(InventoryBatch.expire_date, Drug.generic_name)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = session.execute(ordered.offset((page - 1) * page_size).limit(page_size)).all()
-    items = [{"drug_id": drug.id, "generic_name": drug.generic_name, "product_name": drug.product_name, "batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "available_quantity_min": batch.available_quantity_min, "reserved_quantity_min": batch.reserved_quantity_min, "sellable_quantity_min": batch.available_quantity_min - batch.reserved_quantity_min, "purchase_price": batch.purchase_price, "retail_price": drug.retail_price} for drug, batch in rows]
+    items = [{"drug_id": drug.id, "generic_name": drug.generic_name, "product_name": drug.product_name, "batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "available_quantity_min": batch.available_quantity_min, "reserved_quantity_min": batch.reserved_quantity_min or 0, "sellable_quantity_min": batch.available_quantity_min - (batch.reserved_quantity_min or 0), "purchase_price": batch.purchase_price, "retail_price": drug.retail_price} for drug, batch in rows]
     return PageResponse(items=items, total=total, page=page, page_size=page_size)
 
 
@@ -107,9 +115,11 @@ def expiring_inventory(days: int = Query(default=90, ge=1, le=3650), page: int =
 
 
 @router.post("/adjustments", status_code=status.HTTP_201_CREATED)
-def adjust_inventory(request: Request, payload: InventoryAdjustmentRequest, session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_SYSTEM_CONFIG))) -> dict:
-    source_id = operator.id
-    for item in payload.items:
+def adjust_inventory(request: Request, payload: InventoryAdjustmentRequest, session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_ADJUSTMENT_CREATE))) -> dict:
+    adjustment = InventoryAdjustment(operator_id=operator.id, reason=payload.reason)
+    session.add(adjustment)
+    session.flush()
+    for item in sorted(payload.items, key=lambda value: str(value.batch_id)):
         if item.quantity_delta_min_unit == 0:
             raise InvalidRequestError("Adjustment quantity cannot be zero.")
         batch = session.scalar(select(InventoryBatch).where(InventoryBatch.id == item.batch_id).with_for_update())
@@ -118,8 +128,107 @@ def adjust_inventory(request: Request, payload: InventoryAdjustmentRequest, sess
         if batch.available_quantity_min + item.quantity_delta_min_unit < batch.reserved_quantity_min:
             raise InvalidRequestError("Adjustment cannot reduce inventory below reserved quantities.")
         batch.available_quantity_min += item.quantity_delta_min_unit
-        session.add(InventoryTransaction(batch_id=batch.id, transaction_type="ADJUSTMENT", quantity_delta_min_unit=item.quantity_delta_min_unit, source_type="INVENTORY_ADJUSTMENT", source_id=source_id, operator_id=operator.id, reason=payload.reason))
+        session.add(InventoryTransaction(batch_id=batch.id, transaction_type="ADJUSTMENT", quantity_delta_min_unit=item.quantity_delta_min_unit, source_type="INVENTORY_ADJUSTMENT", source_id=adjustment.id, operator_id=operator.id, reason=payload.reason))
+    event = record_event(session, event_type="inventory_adjustment.created", aggregate_type="inventory_adjustment", aggregate_id=adjustment.id, operator_id=operator.id, payload={"reason": payload.reason, "item_count": len(payload.items)}, dedupe_key=f"inventory_adjustment.created:{adjustment.id}")
+    notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "inventory_adjustment", "aggregate_id": str(adjustment.id)})
     session.commit()
-    return {"reason": payload.reason, "adjusted_item_count": len(payload.items)}
+    return {"adjustment_id": adjustment.id, "reason": payload.reason, "adjusted_item_count": len(payload.items)}
+
+
+@router.get("/adjustments", response_model=PageResponse[InventoryAdjustmentResponse])
+def list_adjustments(
+    status_filter: str | None = Query(default=None, alias="status", max_length=20),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_database_session),
+    operator=Depends(require_permission(PERM_INVENTORY_READ)),
+) -> PageResponse[InventoryAdjustmentResponse]:
+    query = select(InventoryAdjustment).order_by(InventoryAdjustment.created_at.desc(), InventoryAdjustment.id.desc())
+    if status_filter:
+        query = query.where(InventoryAdjustment.status == status_filter.upper())
+    if operator.role != "admin":
+        query = query.where(InventoryAdjustment.operator_id == operator.id)
+    total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
+    operator_ids = {row.operator_id for row in rows}
+    names = dict(session.execute(select(User.id, User.real_name).where(User.id.in_(operator_ids))).all()) if operator_ids else {}
+    return PageResponse(
+        items=[
+            {
+                "id": row.id,
+                "reason": row.reason,
+                "adjustment_type": row.adjustment_type,
+                "status": row.status,
+                "operator_id": row.operator_id,
+                "operator_name": names.get(row.operator_id),
+                "created_at": row.created_at,
+                "reversed_at": row.reversed_at,
+                "reversal_reason": row.reversal_reason,
+            }
+            for row in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/adjustments/{adjustment_id}/reverse", response_model=InventoryAdjustmentResponse)
+def reverse_adjustment(
+    adjustment_id: UUID,
+    payload: InventoryAdjustmentReversalRequest,
+    session: Session = Depends(get_database_session),
+    operator=Depends(require_permission(PERM_INVENTORY_ADJUSTMENT_REVERSE)),
+) -> InventoryAdjustment:
+    adjustment = session.scalar(select(InventoryAdjustment).where(InventoryAdjustment.id == adjustment_id).with_for_update())
+    if adjustment is None:
+        raise ResourceNotFoundError("Inventory adjustment does not exist.")
+    if adjustment.status != "ACTIVE" or adjustment.adjustment_type != "ADJUSTMENT":
+        raise InvalidRequestError("Only active manual adjustments can be reversed.")
+    transactions = session.scalars(select(InventoryTransaction).where(InventoryTransaction.source_type == "INVENTORY_ADJUSTMENT", InventoryTransaction.source_id == adjustment.id).order_by(InventoryTransaction.batch_id, InventoryTransaction.id).with_for_update()).all()
+    for transaction in transactions:
+        batch = session.scalar(select(InventoryBatch).where(InventoryBatch.id == transaction.batch_id).with_for_update())
+        if batch is None or batch.available_quantity_min + (-transaction.quantity_delta_min_unit) < batch.reserved_quantity_min:
+            raise InvalidRequestError("Reversal would violate reserved inventory.")
+        batch.available_quantity_min -= transaction.quantity_delta_min_unit
+        session.add(InventoryTransaction(batch_id=batch.id, transaction_type="ADJUSTMENT", quantity_delta_min_unit=-transaction.quantity_delta_min_unit, source_type="INVENTORY_ADJUSTMENT_REVERSAL", source_id=adjustment.id, operator_id=operator.id, reason=payload.reason))
+    adjustment.status = "REVERSED"
+    adjustment.reversed_at = datetime.now(timezone.utc)
+    adjustment.reversed_by_id = operator.id
+    adjustment.reversal_reason = payload.reason
+    event = record_event(session, event_type="inventory_adjustment.reversed", aggregate_type="inventory_adjustment", aggregate_id=adjustment.id, operator_id=operator.id, payload={"reason": payload.reason}, dedupe_key=f"inventory_adjustment.reversed:{adjustment.id}")
+    notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "inventory_adjustment", "aggregate_id": str(adjustment.id)})
+    session.commit()
+    session.refresh(adjustment)
+    return adjustment
+
+
+@router.post("/batches/{batch_id}/expire", response_model=InventoryAdjustmentResponse)
+def expire_batch(
+    batch_id: UUID,
+    session: Session = Depends(get_database_session),
+    operator=Depends(require_permission(PERM_SYSTEM_CONFIG)),
+) -> InventoryAdjustment:
+    batch = session.scalar(select(InventoryBatch).where(InventoryBatch.id == batch_id).with_for_update())
+    if batch is None:
+        raise ResourceNotFoundError("Inventory batch does not exist.")
+    if batch.expire_date >= date.today():
+        raise InvalidRequestError("Only expired batches can be processed.")
+    if batch.reserved_quantity_min > 0:
+        raise InvalidRequestError("Expired batch still has reserved inventory.")
+    if batch.available_quantity_min <= 0:
+        raise InvalidRequestError("Expired batch has no inventory to process.")
+    drug = session.get(Drug, batch.drug_id)
+    quantity = batch.available_quantity_min
+    adjustment = InventoryAdjustment(operator_id=operator.id, adjustment_type="EXPIRE", reason=f"Drug {drug.product_name or drug.generic_name if drug else batch.drug_id}, batch {batch.batch_number} expired on {batch.expire_date:%Y%m%d}; destroy strictly after processing.")
+    batch.available_quantity_min = 0
+    session.add(adjustment)
+    session.flush()
+    session.add(InventoryTransaction(batch_id=batch.id, transaction_type="EXPIRE", quantity_delta_min_unit=-quantity, source_type="INVENTORY_EXPIRY", source_id=adjustment.id, operator_id=operator.id, reason=adjustment.reason))
+    event = record_event(session, event_type="inventory_batch.expired", aggregate_type="inventory_batch", aggregate_id=batch.id, operator_id=operator.id, payload={"adjustment_id": str(adjustment.id), "reason": adjustment.reason}, dedupe_key=f"inventory_batch.expired:{batch.id}:{adjustment.id}")
+    notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "inventory_batch", "aggregate_id": str(batch.id)})
+    session.commit()
+    session.refresh(adjustment)
+    return adjustment
 
 

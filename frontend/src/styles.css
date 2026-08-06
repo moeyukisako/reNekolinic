@@ -13,7 +13,27 @@
   --app-text-secondary: #64748b;
   --app-surface: #ffffff;
   --app-surface-secondary: #f7fafb;
+  --app-accent-strong: #179d99;
+  --app-focus: rgb(36 183 178 / 0.28);
   overflow: hidden;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  background: #120a12;
+  --surface-primary: rgb(28 16 27 / 0.92);
+  --surface-secondary: rgb(38 20 38 / 0.9);
+  --surface-border: rgb(74 37 67 / 0.86);
+  --workspace-overlay: rgb(18 10 18 / 0.42);
+  --app-accent: #b30074;
+  --app-accent-strong: #e06ab5;
+  --app-accent-soft: rgb(179 0 116 / 0.2);
+  --app-focus: rgb(224 106 181 / 0.34);
+  --app-border: rgb(74 37 67 / 0.86);
+  --app-text: #f7eaf3;
+  --app-text-secondary: #c6aabd;
+  --app-surface: #1c101b;
+  --app-surface-secondary: #261426;
 }
 
 * {
@@ -65,10 +85,10 @@ body {
 }
 
 .app-shell.dark {
-  --workspace-overlay: rgb(10 17 21 / 0.24);
-  --audit-header-surface: color-mix(in srgb, #2f708c 56%, var(--app-surface) 44%);
-  --audit-header-ink: color-mix(in srgb, #d8f0f7 86%, var(--app-text) 14%);
-  background: #101b20;
+  --workspace-overlay: rgb(18 10 18 / 0.42);
+  --audit-header-surface: color-mix(in srgb, #7f145e 70%, var(--app-surface) 30%);
+  --audit-header-ink: #f7eaf3;
+  background: #120a12;
 }
 
 .app-background {
@@ -133,21 +153,63 @@ body {
 .app-shell.dark .app-background-gradient {
   background: linear-gradient(
     125deg,
-    rgb(19 52 65 / 0.94) 0%,
-    rgb(17 61 57 / 0.9) 44%,
-    rgb(35 43 69 / 0.92) 74%,
-    rgb(42 47 42 / 0.9) 100%
+    rgb(28 10 31 / 0.96) 0%,
+    rgb(54 11 48 / 0.94) 42%,
+    rgb(83 12 67 / 0.92) 72%,
+    rgb(25 9 24 / 0.96) 100%
   );
 }
 
 .app-shell.dark .app-background-overlay {
   background: linear-gradient(
     118deg,
-    rgb(14 116 144 / 0.7) 0%,
-    rgb(15 118 110 / 0.62) 36%,
-    rgb(67 56 132 / 0.7) 70%,
-    rgb(131 24 67 / 0.58) 100%
+    rgb(105 0 79 / 0.56) 0%,
+    rgb(179 0 116 / 0.48) 38%,
+    rgb(112 24 93 / 0.54) 70%,
+    rgb(44 8 42 / 0.62) 100%
   );
+}
+
+.app-shell.dark .topbar {
+  background: linear-gradient(105deg, #5b0d4c 0%, #8d0b66 52%, #b30074 100%);
+}
+
+.app-shell.dark .app-drawer .ant-drawer-content {
+  background: #1c101b;
+}
+
+.settings-about-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.settings-about-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--app-surface) 88%, transparent);
+}
+
+.settings-about-card span {
+  color: var(--app-text-secondary);
+  word-break: break-word;
+}
+
+.settings-about-card a {
+  color: var(--app-accent);
+  word-break: break-word;
+}
+
+.about-status-ok {
+  color: #2e9c6a !important;
+}
+
+.about-status-degraded {
+  color: var(--app-danger, #d94b5b) !important;
 }
 
 @keyframes app-background-shift {
@@ -388,6 +450,59 @@ body {
   box-shadow: inset 3px 0 0 #24b7b2;
 }
 
+.app-shell.dark .split-list {
+  background: rgb(28 16 27 / 0.88);
+  border-right-color: var(--app-border);
+}
+
+.app-shell.dark .split-detail {
+  background: rgb(18 10 18 / 0.9);
+}
+
+.app-shell.dark .list-search-row .ant-input-affix-wrapper,
+.app-shell.dark .list-search-row .ant-btn {
+  color: var(--app-text);
+  border-color: var(--app-border);
+  background: rgb(18 10 18 / 0.82);
+}
+
+.app-shell.dark .list-search-row .ant-input::placeholder {
+  color: var(--app-text-secondary);
+}
+
+.app-shell.dark .list-search-row .ant-btn:hover,
+.app-shell.dark .inline-price-edit:hover,
+.app-shell.dark .inline-price-edit:focus-visible {
+  color: var(--app-accent-strong);
+  border-color: var(--app-accent);
+}
+
+.app-shell.dark .split-list-scroll .ant-list-item {
+  border-bottom-color: var(--app-border);
+  color: var(--app-text);
+}
+
+.app-shell.dark .split-list-scroll .ant-list-item:hover,
+.app-shell.dark .split-list-scroll .ant-list-item.selected {
+  background: rgb(179 0 116 / 0.18);
+}
+
+.app-shell.dark .split-list-scroll .ant-list-item.selected {
+  box-shadow: inset 3px 0 0 var(--app-accent);
+}
+
+.app-shell.dark .list-avatar {
+  border-color: var(--app-border);
+  background: var(--app-surface);
+  color: var(--app-accent-strong);
+}
+
+.app-shell.dark .patient-inline-meta,
+.app-shell.dark .detail-summary {
+  color: var(--app-text-secondary);
+  border-color: var(--app-border);
+}
+
 .list-avatar {
   display: grid;
   place-items: center;
@@ -530,6 +645,29 @@ body {
 
 .inventory-row-expired > td:first-child {
   box-shadow: inset 4px 0 0 var(--app-danger, #d94b5b);
+}
+
+.inventory-row-empty > td {
+  color: var(--app-text-muted, #8b95a1);
+}
+
+.inventory-row-empty > td:first-child {
+  box-shadow: inset 4px 0 0 var(--app-warning, #d9a441);
+}
+
+.dispense-inline-items,
+.dispense-inline-item {
+  display: grid;
+  gap: 3px;
+}
+
+.dispense-inline-item + .dispense-inline-item {
+  margin-top: 6px;
+}
+
+.dispense-inline-item > span {
+  color: var(--app-text-muted, #718096);
+  font-size: 12px;
 }
 
 .expiry-overdue,
@@ -1313,6 +1451,22 @@ body {
   box-shadow: none;
 }
 
+html[data-theme='dark'] .login-panel {
+  color: var(--app-text);
+  border-color: var(--app-border);
+  background: rgb(28 16 27 / 0.92);
+}
+
+html[data-theme='dark'] .login-panel input {
+  color: var(--app-text);
+  border-color: var(--app-border);
+  background: rgb(18 10 18 / 0.72);
+}
+
+html[data-theme='dark'] .login-form label {
+  color: var(--app-text-secondary);
+}
+
 .login-panel-content {
   align-self: center;
   width: 100%;
@@ -1377,8 +1531,8 @@ body {
 
 .language-menu button:hover,
 .language-menu button.active {
-  background: #eef6ff;
-  color: #1677ff;
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
 }
 
 .loading {
@@ -1598,3 +1752,9 @@ body {
     animation: none;
   }
 }
+/* Durable workflow task cards */
+.workflow-task-list { display: grid; gap: 10px; max-height: calc(100vh - 300px); overflow-y: auto; padding-right: 2px; }
+.workflow-task { cursor: pointer; border-inline-start: 3px solid var(--accent, #24b7b2); }
+.workflow-task.overdue { border-inline-start-color: #d4380d; }
+.workflow-target-row > td { background: color-mix(in srgb, var(--accent, #24b7b2) 12%, transparent) !important; }
+.inventory-row-expiring > td:first-child { box-shadow: inset 3px 0 0 #d89614; }

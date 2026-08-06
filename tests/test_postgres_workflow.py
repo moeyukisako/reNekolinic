@@ -31,7 +31,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
     """
     del postgres_database_url  # The application reads the same development .env.
     suffix = uuid4().hex[:12]
-    admin_password = "AdminPassword123!"
+    admin_password = "yukisaki39"
     doc_password = "DoctorPassword123!"
     nurse_password = "NursePassword123!"
 
@@ -168,6 +168,12 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             },
         ).json()
         batch_id = batch["id"]
+        initial_batch_count = request(
+            "GET",
+            f"/api/v1/inventory/drugs/{drug_id}/batches",
+            admin_token,
+            200,
+        ).json()["total"]
 
         request(
             "POST",
@@ -178,8 +184,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
                 "receipt_no": f"WF-ROLLBACK-{suffix}",
                 "supplier_name": "Rollback Supplier",
                 "items": [
-                    {"drug_id": drug_id, "batch_id": batch_id, "quantity_min_unit": 7, "unit_price": "1.00"},
-                    {"drug_id": drug_id, "batch_id": str(uuid4()), "quantity_min_unit": 3, "unit_price": "1.00"},
+                    {"drug_id": drug_id, "new_batch": {"batch_number": f"WF-ROLLBACK-{suffix}", "expire_date": "2035-01-01"}, "quantity_min_unit": 7, "unit_price": "1.00"},
+                    {"drug_id": str(uuid4()), "new_batch": {"batch_number": f"WF-ROLLBACK-INVALID-{suffix}", "expire_date": "2035-01-01"}, "quantity_min_unit": 3, "unit_price": "1.00"},
                 ],
             },
         )
@@ -189,7 +195,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             admin_token,
             200,
         ).json()
-        assert next(item for item in batches_after_failed_purchase["items"] if item["id"] == batch_id)["available_quantity_min"] == 0
+        assert batches_after_failed_purchase["total"] == initial_batch_count
 
         purchase = request(
             "POST",
@@ -221,6 +227,38 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert purchase_read["receipt_id"] == purchase_id
         assert purchase_read["items"][0]["quantity_min_unit"] == 20
 
+        fefo_purchase = request(
+            "POST",
+            "/api/v1/purchase-receipts",
+            nurse_token,
+            201,
+            json={
+                "receipt_no": f"WF-FEFO-{suffix}",
+                "supplier_name": "FEFO Supplier",
+                "items": [{
+                    "drug_id": drug_id,
+                    "new_batch": {"batch_number": f"WF-FEFO-BATCH-{suffix}", "expire_date": "2035-01-01"},
+                    "quantity_min_unit": 3,
+                    "unit_price": "1.00",
+                }],
+            },
+        ).json()
+        fefo_rx = request(
+            "POST",
+            "/api/v1/prescriptions",
+            doc_token,
+            201,
+            json={
+                "prescription_no": f"WF-FEFO-RX-{suffix}",
+                "patient_id": patient_id,
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 2}],
+            },
+        ).json()
+        request("POST", f"/api/v1/prescriptions/{fefo_rx['id']}/confirm", doc_token, 200)
+        fefo_batches = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()["items"]
+        assert next(row for row in fefo_batches if row["id"] == fefo_purchase["items"][0]["batch_id"])["reserved_quantity_min"] == 2
+        request("POST", f"/api/v1/prescriptions/{fefo_rx['id']}/cancel", nurse_token, 204, json={"reason": "FEFO allocation verification"})
+
         prescription = request(
             "POST",
             "/api/v1/prescriptions",
@@ -247,14 +285,15 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         confirmed = request("POST", f"/api/v1/prescriptions/{prescription_id}/confirm", doc_token, 200).json()
         amount = str(Decimal(str(confirmed["total_amount"])))
         reserved_after_confirm = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()
-        assert next(item for item in reserved_after_confirm["items"] if item["id"] == batch_id)["reserved_quantity_min"] == 6
+        assert sum(item["reserved_quantity_min"] for item in reserved_after_confirm["items"]) == 6
         payment = request(
             "POST",
             f"/api/v1/prescriptions/{prescription_id}/payments",
             nurse_token,
             201,
-            json={"order_no": f"WF-PAY-{suffix}", "amount": amount, "channel": "cash"},
+            json={"amount": amount, "channel": "cash"},
         ).json()
+        assert payment["order_no"].startswith("PAY-")
         payment_read = request(
             "GET",
             f"/api/v1/prescriptions/{prescription_id}/payments",
@@ -280,6 +319,106 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert dispense.json()["status"] == "DISPENSED"
         released_after_dispense = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()
         assert next(item for item in released_after_dispense["items"] if item["id"] == batch_id)["reserved_quantity_min"] == 0
+
+        dispensed_detail = request("GET", f"/api/v1/prescriptions/{prescription_id}", doc_token, 200).json()
+        dispensed_item_id = dispensed_detail["items"][0]["id"]
+        medication_return = request(
+            "POST",
+            f"/api/v1/prescriptions/{prescription_id}/returns",
+            nurse_token,
+            201,
+            json={"reason": "Patient returned one unit", "items": [{"prescription_item_id": dispensed_item_id, "quantity_to_return": 1, "action": "RESTOCK"}]},
+        ).json()
+        assert medication_return["amount"] == "-2.0000"
+        assert medication_return["refund_order"]["status"] == "PENDING"
+        excess_medication_return = client.post(
+            f"/api/v1/prescriptions/{prescription_id}/returns",
+            headers=auth_headers(nurse_token),
+            json={"reason": "Excess patient return", "items": [{"prescription_item_id": dispensed_item_id, "quantity_to_return": 6, "action": "RESTOCK"}]},
+        )
+        assert excess_medication_return.status_code == 422
+        duplicate_medication_return = client.post(
+            f"/api/v1/prescriptions/{prescription_id}/returns",
+            headers=auth_headers(nurse_token),
+            json={
+                "reason": "Duplicate patient return item",
+                "items": [
+                    {"prescription_item_id": dispensed_item_id, "quantity_to_return": 1, "action": "RESTOCK"},
+                    {"prescription_item_id": dispensed_item_id, "quantity_to_return": 1, "action": "DISPOSE"},
+                ],
+            },
+        )
+        assert duplicate_medication_return.status_code == 422
+        refund_orders = request("GET", f"/api/v1/payments/refunds?prescription_id={prescription_id}", admin_token, 200).json()
+        assert refund_orders["total"] >= 1
+        request("POST", f"/api/v1/payments/refunds/{medication_return['refund_order']['id']}/confirm", nurse_token, 200)
+
+        pre_dispense_rx = request(
+            "POST",
+            "/api/v1/prescriptions",
+            doc_token,
+            201,
+            json={"prescription_no": f"WF-PRE-REFUND-{suffix}", "patient_id": patient_id, "items": [{"drug_id": drug_id, "quantity_min_unit": 1}]},
+        ).json()
+        pre_dispense_confirmed = request("POST", f"/api/v1/prescriptions/{pre_dispense_rx['id']}/confirm", doc_token, 200).json()
+        pre_dispense_payment = request(
+            "POST",
+            f"/api/v1/prescriptions/{pre_dispense_rx['id']}/payments",
+            nurse_token,
+            201,
+            json={"amount": str(Decimal(str(pre_dispense_confirmed["total_amount"]))), "channel": "cash"},
+        ).json()
+        request("POST", f"/api/v1/payments/{pre_dispense_payment['id']}/confirm", nurse_token, 200)
+        pre_dispense_refund = request(
+            "POST",
+            f"/api/v1/prescriptions/{pre_dispense_rx['id']}/refunds",
+            nurse_token,
+            201,
+            json={"reason": "Patient cancelled before dispense"},
+        ).json()
+        assert pre_dispense_refund["refund_type"] == "PRE_DISPENSE"
+        assert pre_dispense_refund["amount"] == "-2.0000"
+
+        supplier_return = request(
+            "POST",
+            f"/api/v1/purchase-receipts/{purchase_id}/returns",
+            nurse_token,
+            201,
+            json={"reason": "Supplier quality return", "items": [{"receipt_item_id": purchase["items"][0]["id"], "quantity_to_return": 1}]},
+        ).json()
+        assert supplier_return["amount"] == "-1.0000"
+
+        boundary_purchase = request(
+            "POST",
+            "/api/v1/purchase-receipts",
+            nurse_token,
+            201,
+            json={
+                "receipt_no": f"WF-RETURN-BOUNDARY-{suffix}",
+                "supplier_name": "Boundary Supplier",
+                "items": [{
+                    "drug_id": drug_id,
+                    "new_batch": {"batch_number": f"WF-RETURN-BOUNDARY-BATCH-{suffix}", "expire_date": "2036-01-01"},
+                    "quantity_min_unit": 5,
+                    "unit_price": "1.00",
+                }],
+            },
+        ).json()
+        boundary_item_id = boundary_purchase["items"][0]["id"]
+        first_boundary_return = request(
+            "POST",
+            f"/api/v1/purchase-receipts/{boundary_purchase['receipt_id']}/returns",
+            nurse_token,
+            201,
+            json={"reason": "First boundary return", "items": [{"receipt_item_id": boundary_item_id, "quantity_to_return": 3}]},
+        ).json()
+        assert first_boundary_return["amount"] == "-3.0000"
+        second_boundary_return = client.post(
+            f"/api/v1/purchase-receipts/{boundary_purchase['receipt_id']}/returns",
+            headers=auth_headers(nurse_token),
+            json={"reason": "Excess boundary return", "items": [{"receipt_item_id": boundary_item_id, "quantity_to_return": 3}]},
+        )
+        assert second_boundary_return.status_code == 422
 
         concurrent_rx = request(
             "POST",
@@ -413,7 +552,9 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         deltas = [item["quantity_delta_min_unit"] for item in transactions["items"]]
         assert 20 in deltas
-        assert -6 in deltas
+        # FEFO may split one prescription across multiple batches; this batch
+        # therefore contains only the portion assigned to it.
+        assert -3 in deltas
         assert 2 in deltas
         request(
             "PATCH",
@@ -439,6 +580,18 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert audit_logs["total"] > 0
         assert all("password_hash" not in (item["before_data"] or {}) for item in audit_logs["items"])
         assert all("password_hash" not in (item["after_data"] or {}) for item in audit_logs["items"])
+        audit_operations = request("GET", "/api/v1/operations/audit-operations", admin_token, 200).json()
+        assert audit_operations["total"] > 0
+        operation_id = audit_operations["items"][0]["id"]
+        operation_details = request(
+            "GET", f"/api/v1/operations/audit-operations/{operation_id}/details", admin_token, 200,
+        ).json()
+        assert operation_details
+        assert all(item["event_id"] == operation_id for item in operation_details)
+        audit_export = client.get("/api/v1/operations/audit-logs/export", headers=auth_headers(admin_token))
+        assert audit_export.status_code == 200, audit_export.text
+        assert audit_export.headers["content-type"].startswith("text/csv")
+        assert "table_name" in audit_export.content.decode("utf-8-sig")
 
         request(
             "POST",

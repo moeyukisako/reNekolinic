@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
@@ -6,26 +7,56 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_database_session, require_permission
-from app.api.schemas.prescription_schemas import DispensePrescriptionResponse, PrescriptionCreateRequest, PrescriptionDetailResponse, PrescriptionResponse, PrescriptionUpdateRequest
+from app.api.schemas.prescription_schemas import DispensePrescriptionResponse, PrescriptionCreateRequest, PrescriptionDetailResponse, PrescriptionItemResponse, PrescriptionResponse, PrescriptionUpdateRequest
 from app.api.schemas.payment_schemas import PrescriptionCancellationRequest
+from app.api.schemas.return_schemas import PatientReturnRequest, PatientReturnResponse, PaymentRefundOrderResponse, PrescriptionRefundRequest
 from app.api.schemas.pagination_schemas import PageResponse
 from app.application.services.dispense_service import DispensePrescriptionService
 from app.infrastructure.repositories.sqla_inventory_repo import SqlAlchemyInventoryRepository
 from app.infrastructure.repositories.sqla_prescription_repo import SqlAlchemyPrescriptionRepository
 from app.domain.prescriptions import PrescriptionStatus, assert_cancellation_reason
-from app.domain.access import PERM_DRUG_DISPENSE, PERM_PRESCRIPTION_CANCEL, PERM_PRESCRIPTION_CREATE, PERM_PRESCRIPTION_READ
+from app.domain.access import PERM_DRUG_DISPENSE, PERM_PRESCRIPTION_CANCEL, PERM_PRESCRIPTION_CREATE, PERM_PRESCRIPTION_READ, PERM_PRESCRIPTION_RETURN
 from app.domain.exceptions import InvalidRequestError, InvalidStateTransitionError, OutOfStockError, PatientNotFoundError, ResourceNotFoundError
-from app.infrastructure.database.models import InventoryBatch, PaymentOrder, PrescriptionReservation
+from app.infrastructure.database.models import InventoryBatch, InventoryTransaction, PatientReturn, PatientReturnItem, PaymentOrder, PaymentRefundOrder, PrescriptionReservation
 from app.infrastructure.database.models import Drug, Patient, Prescription, PrescriptionItem, User
+from app.shared.ids import uuid7
+from app.application.workflow_service import cancel_tasks_for_aggregate, create_task, notify_event, record_event, resolve_tasks_for_aggregate
 
 router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
 
 
+def _prescription_item_allocations(session: Session, item_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    allocations: dict[UUID, list[dict]] = {item_id: [] for item_id in item_ids}
+    if not item_ids:
+        return allocations
+    reservation_rows = session.execute(
+        select(PrescriptionReservation.prescription_item_id, PrescriptionReservation.quantity_min_unit, InventoryBatch)
+        .join(InventoryBatch, InventoryBatch.id == PrescriptionReservation.batch_id)
+        .where(PrescriptionReservation.prescription_item_id.in_(item_ids))
+        .order_by(PrescriptionReservation.prescription_item_id, InventoryBatch.expire_date, InventoryBatch.id)
+    ).all()
+    for item_id, quantity, batch in reservation_rows:
+        allocations[item_id].append({"batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "quantity_min_unit": quantity, "allocation_type": "RESERVED"})
+    reserved_item_ids = {item_id for item_id, values in allocations.items() if values}
+    dispensed_rows = session.execute(
+        select(InventoryTransaction.source_id, InventoryTransaction.quantity_delta_min_unit, InventoryBatch)
+        .join(InventoryBatch, InventoryBatch.id == InventoryTransaction.batch_id)
+        .where(InventoryTransaction.transaction_type == "DISPENSE", InventoryTransaction.source_id.in_(item_ids))
+        .order_by(InventoryTransaction.source_id, InventoryTransaction.occurred_at, InventoryTransaction.id)
+    ).all()
+    for item_id, quantity_delta, batch in dispensed_rows:
+        if item_id in reserved_item_ids:
+            continue
+        allocations[item_id].append({"batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "quantity_min_unit": -quantity_delta, "allocation_type": "DISPENSED"})
+    return allocations
+
+
 def _prescription_detail(session: Session, prescription: Prescription) -> PrescriptionDetailResponse:
     items = list(session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id).order_by(PrescriptionItem.id)).all())
+    allocations = _prescription_item_allocations(session, [item.id for item in items])
     patient_name = session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id))
     doctor_name = session.scalar(select(User.real_name).where(User.id == prescription.doctor_id))
-    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "patient_name": patient_name, "doctor_name": doctor_name, "items": items})
+    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "patient_name": patient_name, "doctor_name": doctor_name, "items": [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items]})
 
 
 def _prescription_details(session: Session, prescriptions: list[Prescription]) -> list[PrescriptionDetailResponse]:
@@ -40,25 +71,61 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
     items_by_prescription: dict[UUID, list[PrescriptionItem]] = {identifier: [] for identifier in prescription_ids}
     for item in items:
         items_by_prescription[item.prescription_id].append(item)
+    allocations = _prescription_item_allocations(session, [item.id for item in items])
     return [
         PrescriptionDetailResponse.model_validate(
             {
                 **PrescriptionResponse.model_validate(prescription).model_dump(),
                 "patient_name": session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id)),
                 "doctor_name": session.scalar(select(User.real_name).where(User.id == prescription.doctor_id)),
-                "items": items_by_prescription[prescription.id],
+                "items": [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items_by_prescription[prescription.id]],
             }
         )
         for prescription in prescriptions
     ]
 
 
+def _patient_return_response(session: Session, return_order: PatientReturn) -> PatientReturnResponse:
+    refund_order = session.scalar(select(PaymentRefundOrder).where(PaymentRefundOrder.patient_return_id == return_order.id))
+    return PatientReturnResponse.model_validate(
+        {
+            "id": return_order.id,
+            "return_no": return_order.return_no,
+            "prescription_id": return_order.prescription_id,
+            "patient_id": return_order.patient_id,
+            "operator_id": return_order.operator_id,
+            "amount": return_order.amount,
+            "reason": return_order.reason,
+            "status": return_order.status,
+            "created_at": return_order.created_at,
+            "refund_order": PaymentRefundOrderResponse.model_validate(refund_order).model_dump() if refund_order else None,
+            "items": [
+                {
+                    "id": item.id,
+                    "prescription_item_id": item.prescription_item_id,
+                    "drug_id": item.drug_id,
+                    "batch_id": item.batch_id,
+                    "quantity_min_unit": item.quantity_min_unit,
+                    "action": item.action,
+                    "unit_price": item.unit_price,
+                    "reason": item.reason,
+                }
+                for item in session.scalars(
+                    select(PatientReturnItem)
+                    .where(PatientReturnItem.return_id == return_order.id)
+                    .order_by(PatientReturnItem.id)
+                ).all()
+            ],
+        }
+    )
+
+
 def _assert_drug_stock(session: Session, quantities: dict[UUID, int]) -> None:
-    for drug_id, quantity in quantities.items():
+    for drug_id, quantity in sorted(quantities.items(), key=lambda value: str(value[0])):
         available = session.scalar(
-            select(func.coalesce(func.sum(InventoryBatch.available_quantity_min - InventoryBatch.reserved_quantity_min), 0)).where(
+            select(func.coalesce(func.sum(InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0)), 0)).where(
                 InventoryBatch.drug_id == drug_id,
-                (InventoryBatch.available_quantity_min - InventoryBatch.reserved_quantity_min) > 0,
+                (InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0)) > 0,
                 InventoryBatch.expire_date >= func.current_date(),
             )
         ) or 0
@@ -70,19 +137,29 @@ def _reserve_inventory(session: Session, prescription: Prescription, items: list
     if not items:
         raise InvalidRequestError("A prescription must contain at least one item.")
     drug_ids = sorted({item.drug_id for item in items}, key=str)
-    batches = session.scalars(
-        select(InventoryBatch)
-        .where(InventoryBatch.drug_id.in_(drug_ids), InventoryBatch.expire_date >= func.current_date())
-        .order_by(InventoryBatch.drug_id, InventoryBatch.expire_date, InventoryBatch.id)
-        .with_for_update()
-    ).all()
+    candidate_ids = list(session.scalars(
+        select(InventoryBatch.id)
+        .where(
+            InventoryBatch.drug_id.in_(drug_ids),
+            InventoryBatch.expire_date >= func.current_date(),
+                (InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0)) > 0,
+        )
+        .order_by(InventoryBatch.id)
+    ).all())
+    # Lock every row in UUID order, then independently apply FEFO ordering.
+    # This keeps the deadlock convention without changing business allocation.
+    batches = list(session.scalars(
+        select(InventoryBatch).where(InventoryBatch.id.in_(candidate_ids)).order_by(InventoryBatch.id).with_for_update()
+    ).all()) if candidate_ids else []
     batches_by_drug: dict[UUID, list[InventoryBatch]] = {drug_id: [] for drug_id in drug_ids}
     for batch in batches:
         batches_by_drug[batch.drug_id].append(batch)
-    for item in items:
+    for values in batches_by_drug.values():
+        values.sort(key=lambda batch: (batch.expire_date, str(batch.id)))
+    for item in sorted(items, key=lambda value: (str(value.drug_id), str(value.id))):
         remaining = item.quantity_min_unit
         for batch in batches_by_drug[item.drug_id]:
-            allocatable = max(batch.available_quantity_min - batch.reserved_quantity_min, 0)
+            allocatable = max(batch.available_quantity_min - (batch.reserved_quantity_min or 0), 0)
             allocated = min(allocatable, remaining)
             if allocated <= 0:
                 continue
@@ -118,8 +195,15 @@ def _release_inventory_reservation(session: Session, prescription_id: UUID) -> N
 
 
 @router.get("", response_model=PageResponse[PrescriptionDetailResponse])
-def list_prescriptions(patient_id: UUID | None = None, status_filter: PrescriptionStatus | None = Query(default=None, alias="status"), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), user=Depends(require_permission(PERM_PRESCRIPTION_READ))) -> PageResponse[PrescriptionDetailResponse]:
+def list_prescriptions(search: str | None = Query(default=None, max_length=100), patient_id: UUID | None = None, status_filter: PrescriptionStatus | None = Query(default=None, alias="status"), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), user=Depends(require_permission(PERM_PRESCRIPTION_READ))) -> PageResponse[PrescriptionDetailResponse]:
     query = select(Prescription).order_by(Prescription.created_at.desc(), Prescription.id.desc())
+    if search:
+        pattern = f"%{search}%"
+        try:
+            search_uuid = UUID(search.strip())
+        except ValueError:
+            search_uuid = None
+        query = query.where((Prescription.prescription_no.ilike(pattern)) | ((Prescription.id == search_uuid) if search_uuid else False) | ((Prescription.patient_id == search_uuid) if search_uuid else False) | ((Prescription.doctor_id == search_uuid) if search_uuid else False))
     if patient_id is not None:
         query = query.where(Prescription.patient_id == patient_id)
     if status_filter is not None:
@@ -152,7 +236,7 @@ def create_prescription(request: Request, payload: PrescriptionCreateRequest, se
     session.add(prescription)
     session.flush()
     total = 0
-    for item in payload.items:
+    for item in sorted(payload.items, key=lambda value: str(value.drug_id)):
         drug = drugs[item.drug_id]
         price = drug.retail_price
         total += price * item.quantity_min_unit
@@ -169,11 +253,13 @@ def confirm_prescription(request: Request, prescription_id: UUID, session: Sessi
     if prescription is None or prescription.doctor_id != doctor.id or prescription.status != PrescriptionStatus.DRAFT.value:
         raise InvalidStateTransitionError("Only your draft prescription can be confirmed.")
     items = list(session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id).order_by(PrescriptionItem.id)).all())
-    if not items or any(item.snapshot_unit_price <= 0 for item in items):
-        raise InvalidRequestError("Every prescription item must have a positive retail price before confirmation.")
+    if not items or any(item.snapshot_unit_price < 0 for item in items):
+        raise InvalidRequestError("Every prescription item must have a valid non-negative retail price before confirmation.")
     try:
         _reserve_inventory(session, prescription, items)
         prescription.status = PrescriptionStatus.CONFIRMED.value
+        event = record_event(session, event_type="prescription.confirmed", aggregate_type="prescription", aggregate_id=prescription.id, operator_id=doctor.id, request_id=str(getattr(request.state, "request_id", "")), payload={"prescription_no": prescription.prescription_no})
+        create_task(session, event, task_type="PAYMENT_REQUIRED", audience_role="nurse", priority=50, dedupe_key=f"PAYMENT_REQUIRED:{prescription.id}")
         session.commit()
     except Exception:
         session.rollback()
@@ -195,7 +281,7 @@ def update_prescription(request: Request, prescription_id: UUID, payload: Prescr
     _assert_drug_stock(session, {drug_id: sum(item.quantity_min_unit for item in payload.items if item.drug_id == drug_id) for drug_id in {item.drug_id for item in payload.items}})
     session.query(PrescriptionItem).filter(PrescriptionItem.prescription_id == prescription.id).delete(synchronize_session=False)
     total = 0
-    for item in payload.items:
+    for item in sorted(payload.items, key=lambda value: str(value.drug_id)):
         drug = drugs[item.drug_id]
         price = drug.retail_price
         total += price * item.quantity_min_unit
@@ -226,6 +312,9 @@ def dispense_prescription(
             operator_id=current_operator.id,
             idempotency_key=idempotency_key,
         )
+        event = record_event(session, event_type="prescription.dispensed", aggregate_type="prescription", aggregate_id=prescription_id, operator_id=current_operator.id, payload={"dispensed_item_count": result.dispensed_item_count}, dedupe_key=f"prescription.dispensed:{prescription_id}")
+        resolve_tasks_for_aggregate(session, "prescription", prescription_id, task_types={"DISPENSE_PENDING"}, note="Prescription dispensed")
+        notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "prescription", "aggregate_id": str(prescription_id)})
         session.commit()
     except Exception:
         session.rollback()
@@ -254,9 +343,206 @@ def cancel_prescription(
         pending_payment = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription.id, PaymentOrder.status == "PENDING").with_for_update())
         if pending_payment is not None:
             pending_payment.status = "VOID"
+            cancel_tasks_for_aggregate(session, "payment", pending_payment.id, note=f"Payment task cancelled with prescription: {payload.reason}")
         prescription.status = PrescriptionStatus.CANCELLED.value
         prescription.cancellation_reason = payload.reason
+        event = record_event(session, event_type="prescription.cancelled", aggregate_type="prescription", aggregate_id=prescription.id, operator_id=current_operator.id, payload={"reason": payload.reason}, dedupe_key=f"prescription.cancelled:{prescription.id}")
+        cancel_tasks_for_aggregate(session, "prescription", prescription.id, note=f"Prescription cancelled: {payload.reason}")
+        notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "prescription", "aggregate_id": str(prescription.id)})
         session.commit()
     except Exception:
         session.rollback()
         raise
+
+
+@router.post("/{prescription_id}/refunds", response_model=PaymentRefundOrderResponse, status_code=status.HTTP_201_CREATED)
+def refund_before_dispense(
+    prescription_id: UUID,
+    payload: PrescriptionRefundRequest,
+    session: Session = Depends(get_database_session),
+    operator=Depends(require_permission(PERM_PRESCRIPTION_RETURN)),
+) -> PaymentRefundOrder:
+    prescription = session.scalar(select(Prescription).where(Prescription.id == prescription_id).with_for_update())
+    if prescription is None or prescription.status != PrescriptionStatus.PAID.value:
+        raise InvalidStateTransitionError("Only paid, undispensed prescriptions can be refunded without a medication return.")
+    payment_order = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription_id).with_for_update())
+    if payment_order is None or payment_order.status != "PAID":
+        raise InvalidStateTransitionError("A completed payment order is required for a refund.")
+    existing_refund = session.scalar(
+        select(PaymentRefundOrder)
+        .where(
+            PaymentRefundOrder.prescription_id == prescription_id,
+            PaymentRefundOrder.refund_type == "PRE_DISPENSE",
+            PaymentRefundOrder.status != "VOID",
+        )
+        .with_for_update()
+    )
+    if existing_refund is not None:
+        raise InvalidStateTransitionError("This prescription already has an active pre-dispense refund order.")
+    if payment_order.channel == "CASH" and payload.platform_refund_no:
+        raise InvalidRequestError("Cash refunds must not include a platform refund number.")
+    try:
+        _release_inventory_reservation(session, prescription.id)
+        refund_order = PaymentRefundOrder(
+            refund_no=f"RF-{uuid7().hex[:16].upper()}",
+            prescription_id=prescription.id,
+            original_payment_id=payment_order.id,
+            refund_type="PRE_DISPENSE",
+            amount=-payment_order.amount,
+            channel=payment_order.channel,
+            platform_refund_no=payload.platform_refund_no,
+            status="PENDING",
+            operator_id=operator.id,
+            reason=payload.reason,
+        )
+        session.add(refund_order)
+        session.flush()
+        prescription.status = PrescriptionStatus.CANCELLED.value
+        prescription.cancellation_reason = payload.reason
+        event = record_event(session, event_type="refund.pending", aggregate_type="refund", aggregate_id=refund_order.id, operator_id=operator.id, payload={"prescription_id": str(prescription.id), "amount": str(refund_order.amount)}, dedupe_key=f"refund.pending:{refund_order.id}")
+        create_task(session, event, task_type="REFUND_CONFIRM_PENDING", audience_role="nurse", priority=60, dedupe_key=f"REFUND_CONFIRM:{refund_order.id}")
+        cancelled_event = record_event(session, event_type="prescription.cancelled", aggregate_type="prescription", aggregate_id=prescription.id, operator_id=operator.id, payload={"reason": payload.reason}, dedupe_key=f"prescription.cancelled:{prescription.id}")
+        cancel_tasks_for_aggregate(session, "prescription", prescription.id, note="Prescription refunded before dispense")
+        notify_event(session, cancelled_event, {"event_type": cancelled_event.event_type, "aggregate_type": "prescription", "aggregate_id": str(prescription.id)})
+        session.commit()
+        session.refresh(refund_order)
+        return refund_order
+    except Exception:
+        session.rollback()
+        raise
+
+
+@router.post("/{prescription_id}/returns", response_model=PatientReturnResponse, status_code=status.HTTP_201_CREATED)
+def return_prescription_medication(
+    prescription_id: UUID,
+    payload: PatientReturnRequest,
+    session: Session = Depends(get_database_session),
+    operator=Depends(require_permission(PERM_PRESCRIPTION_RETURN)),
+) -> PatientReturn:
+    prescription = session.scalar(select(Prescription).where(Prescription.id == prescription_id).with_for_update())
+    if prescription is None or prescription.status != PrescriptionStatus.DISPENSED.value:
+        raise InvalidStateTransitionError("Only dispensed prescriptions can be returned.")
+    payment_order = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription_id).with_for_update())
+    if payment_order is None or payment_order.status != "PAID":
+        raise InvalidStateTransitionError("A paid payment order is required before processing a medication return.")
+    items = {
+        item.id: item
+        for item in session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription_id).order_by(PrescriptionItem.id).with_for_update()).all()
+    }
+    if not items:
+        raise InvalidRequestError("Prescription has no items.")
+    requested_item_ids = [item.prescription_item_id for item in payload.items]
+    if len(requested_item_ids) != len(set(requested_item_ids)):
+        raise InvalidRequestError("Each prescription item can appear only once per return order.")
+    item_ids = sorted(items, key=str)
+    allocation_rows = session.scalars(
+        select(InventoryTransaction)
+        .where(
+            InventoryTransaction.transaction_type == "DISPENSE",
+            InventoryTransaction.source_id.in_(item_ids),
+        )
+        .order_by(InventoryTransaction.batch_id, InventoryTransaction.occurred_at, InventoryTransaction.id)
+        .with_for_update()
+    ).all()
+    allocation_batch_ids = sorted({row.batch_id for row in allocation_rows}, key=str)
+    locked_batches = {
+        batch.id: batch
+        for batch in session.scalars(
+            select(InventoryBatch).where(InventoryBatch.id.in_(allocation_batch_ids)).order_by(InventoryBatch.id).with_for_update()
+        ).all()
+    } if allocation_batch_ids else {}
+    allocations_by_item: dict[UUID, list[InventoryTransaction]] = {item_id: [] for item_id in item_ids}
+    for allocation in allocation_rows:
+        allocations_by_item.setdefault(allocation.source_id, []).append(allocation)
+    return_no = payload.return_no or f"PR-{uuid7().hex[:16].upper()}"
+    return_order = PatientReturn(return_no=return_no, prescription_id=prescription_id, patient_id=prescription.patient_id, operator_id=operator.id, amount=0, reason=payload.reason)
+    session.add(return_order)
+    session.flush()
+    total_refund = 0
+    # Sort all requested prescription items before locking their source batches.
+    # Every multi-row write therefore acquires locks in the same UUID order.
+    for request_item in sorted(payload.items, key=lambda value: str(value.prescription_item_id)):
+        prescription_item = items.get(request_item.prescription_item_id)
+        if prescription_item is None:
+            raise ResourceNotFoundError("Prescription item does not exist.")
+        allocations = allocations_by_item.get(prescription_item.id, [])
+        if not allocations:
+            raise InvalidRequestError("This prescription item has no recorded dispense batches.")
+        dispensed_total = sum(-row.quantity_delta_min_unit for row in allocations)
+        returned_total = session.scalar(select(func.coalesce(func.sum(PatientReturnItem.quantity_min_unit), 0)).join(PatientReturn, PatientReturn.id == PatientReturnItem.return_id).where(PatientReturnItem.prescription_item_id == prescription_item.id, PatientReturn.status == "COMPLETED")) or 0
+        remaining_returnable = max(dispensed_total - returned_total, 0)
+        if request_item.quantity_to_return > remaining_returnable:
+            raise InvalidRequestError(
+                f"Return quantity exceeds the remaining returnable quantity ({remaining_returnable})."
+            )
+        remaining = request_item.quantity_to_return
+        for allocation in allocations:
+            if remaining <= 0:
+                break
+            batch = locked_batches.get(allocation.batch_id)
+            if batch is None:
+                raise InvalidRequestError("A dispensed inventory batch no longer exists.")
+            already_returned_batch = session.scalar(select(func.coalesce(func.sum(PatientReturnItem.quantity_min_unit), 0)).join(PatientReturn, PatientReturn.id == PatientReturnItem.return_id).where(PatientReturnItem.prescription_item_id == prescription_item.id, PatientReturnItem.batch_id == allocation.batch_id, PatientReturn.status == "COMPLETED")) or 0
+            available_from_allocation = max(-allocation.quantity_delta_min_unit - already_returned_batch, 0)
+            quantity = min(available_from_allocation, remaining)
+            if quantity <= 0:
+                continue
+            if request_item.action == "RESTOCK" and batch.expire_date < datetime.now(timezone.utc).date():
+                raise InvalidRequestError("Expired medication must be disposed of instead of restocked.")
+            session.add(PatientReturnItem(return_id=return_order.id, prescription_item_id=prescription_item.id, drug_id=prescription_item.drug_id, batch_id=batch.id, quantity_min_unit=quantity, action=request_item.action, unit_price=prescription_item.snapshot_unit_price, reason=request_item.reason))
+            session.add(InventoryTransaction(batch_id=batch.id, transaction_type="RETURN", quantity_delta_min_unit=quantity, source_type="PATIENT_RETURN", source_id=return_order.id, operator_id=operator.id, reason=payload.reason))
+            if request_item.action == "RESTOCK":
+                batch.available_quantity_min += quantity
+            else:
+                session.add(InventoryTransaction(batch_id=batch.id, transaction_type="ADJUSTMENT", quantity_delta_min_unit=-quantity, source_type="PATIENT_RETURN_DISPOSAL", source_id=return_order.id, operator_id=operator.id, reason=request_item.reason or payload.reason))
+            total_refund += prescription_item.snapshot_unit_price * quantity
+            remaining -= quantity
+        if remaining:
+            raise InvalidRequestError("Return quantity cannot be allocated to the original dispense batches.")
+    return_order.amount = -total_refund
+    refunded_before = session.scalar(
+        select(func.coalesce(func.sum(-PaymentRefundOrder.amount), 0))
+        .where(
+            PaymentRefundOrder.original_payment_id == payment_order.id,
+            PaymentRefundOrder.status != "VOID",
+        )
+    ) or 0
+    if refunded_before + total_refund > payment_order.amount:
+        raise InvalidRequestError("The refund amount exceeds the original payment amount.")
+    refund_order = PaymentRefundOrder(
+        refund_no=f"RF-{uuid7().hex[:16].upper()}",
+        prescription_id=prescription_id,
+        original_payment_id=payment_order.id,
+        patient_return_id=return_order.id,
+        refund_type="MEDICATION_RETURN",
+        amount=-total_refund,
+        channel=payment_order.channel,
+        status="PENDING",
+        operator_id=operator.id,
+        reason=payload.reason,
+    )
+    session.add(refund_order)
+    session.flush()
+    event = record_event(session, event_type="refund.pending", aggregate_type="refund", aggregate_id=refund_order.id, operator_id=operator.id, payload={"prescription_id": str(prescription.id), "amount": str(refund_order.amount)}, dedupe_key=f"refund.pending:{refund_order.id}")
+    create_task(session, event, task_type="REFUND_CONFIRM_PENDING", audience_role="nurse", priority=60, dedupe_key=f"REFUND_CONFIRM:{refund_order.id}")
+    notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "refund", "aggregate_id": str(refund_order.id)})
+    session.commit()
+    session.refresh(return_order)
+    return _patient_return_response(session, return_order)
+
+
+@router.get("/{prescription_id}/returns", response_model=list[PatientReturnResponse])
+def list_patient_returns(
+    prescription_id: UUID,
+    session: Session = Depends(get_database_session),
+    user=Depends(require_permission(PERM_PRESCRIPTION_READ)),
+) -> list[PatientReturnResponse]:
+    prescription = session.get(Prescription, prescription_id)
+    if prescription is None or (user.role == "doc" and prescription.doctor_id != user.id):
+        raise ResourceNotFoundError("Prescription does not exist or is not accessible.")
+    rows = session.scalars(
+        select(PatientReturn)
+        .where(PatientReturn.prescription_id == prescription_id)
+        .order_by(PatientReturn.created_at.desc(), PatientReturn.id.desc())
+    ).all()
+    return [_patient_return_response(session, row) for row in rows]

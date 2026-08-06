@@ -27,6 +27,7 @@ const resources = {
         copy: '复制',
         copied: '已复制',
         copyFailed: '复制失败',
+        loadFailed: '加载失败，请稍后重试',
       },
       status: {
         DRAFT: '草稿',
@@ -90,11 +91,14 @@ const resources = {
         inventoryNormal: '库存状态正常',
         lowStockCount: '{{count}} 项库存预警',
       },
+      workflow: {
+        tasks: '待办任务', totalTasks: '待办总数', overdueTasks: '已逾期', claim: '领取', resolve: '完成', openTask: '处理', claimedBy: '领取人', waiting: '等待', noTasks: '暂无待办任务', taskPaymentRequired: '待登记收款', taskPaymentConfirm: '待确认收款', taskDispense: '待发药', taskRefund: '待确认退款', taskDefault: '待处理事项', taskClaimed: '已领取',
+      },
       patients: {
         title: '患者',
         activeCount: '{{count}} 位有效患者',
         create: '新建',
-        search: '姓名或电话',
+        search: '姓名、电话或UUID',
         noContact: '暂无联系方式',
         noPhone: '暂无电话',
         noIdCard: '暂无身份证号',
@@ -140,7 +144,7 @@ const resources = {
       prescriptions: {
         title: '处方',
         count: '{{count}} 条记录',
-        search: '处方号或患者',
+        search: '处方号、患者或UUID',
         sortNewest: '最近创建',
         sortOldest: '最早创建',
         sortAmount: '金额从高到低',
@@ -158,6 +162,9 @@ const resources = {
         noUsage: '未填写用法',
         minUnitCount: '{{count}} 最小单位',
         paymentOrderNo: '支付单号',
+        paymentOrderNoOptional: '内部支付单号（现金可留空）',
+        platformOrderNo: '支付平台订单号',
+        platformOrderNoHint: '微信、支付宝或聚合平台收款时必填',
         receivableAmount: '应收金额',
         paymentChannel: '支付渠道',
         cash: '现金',
@@ -228,6 +235,7 @@ const resources = {
         expiresToday: '今天到期',
         expiredBy: '已过期 {{count}} 天',
         expired: '已过期',
+        outOfStock: '无库存',
         normal: '正常',
         adjustStock: '调整库存',
         adjustDrugStock: '调整 {{name}} 的库存',
@@ -241,6 +249,7 @@ const resources = {
         confirmDispense: '确认发药',
         prescriptionItems: '处方药品明细',
         noDrugItems: '暂无药品明细',
+        noBatchAllocation: '暂无批次分配',
         dispenseDone: '发药完成',
         dispenseDoneDetail: '库存流水已更新。',
         dispenseFailed: '发药失败',
@@ -278,6 +287,21 @@ const resources = {
         adjustedDetail: '库存流水已记录本次调整。',
         adjustFailed: '库存调整失败',
         adjustFailedDetail: '调整后库存不能为负数。',
+        adjustmentHistory: '调整记录',
+        reverseAdjustment: '撤销调整',
+        reversalReason: '撤销原因',
+        adjustmentReversed: '库存调整已撤销',
+        adjustmentReversedDetail: '已写入反向库存流水。',
+        adjustmentReverseFailed: '库存调整撤销失败',
+        adjustmentReverseFailedDetail: '请检查调整状态和当前库存。',
+        expiredProcessTitle: '处理过期药品？',
+        expiredProcessWarning: '药品 {{drug}} 的批次 {{batch}} 已于 {{date}} 过期。处理后必须严格销毁，不能再次销售。',
+        expiredProcessConfirm: '确认过期处理',
+        processExpired: '过期处理',
+        expiredProcessed: '过期批次已处理',
+        expiredProcessedDetail: '库存已清零并记录过期损耗流水。',
+        expiredProcessFailed: '过期处理失败',
+        expiredProcessFailedDetail: '请确认批次已过期且没有预留库存。',
         createDrugTitle: '新建药品',
         genericName: '通用名',
         genericNamePlaceholder: '例如：阿莫西林',
@@ -338,7 +362,9 @@ const resources = {
         unitPrice: '进价',
         receivedAt: '收货时间',
         attachment: '附件',
-        attachmentReserved: '暂无附件（功能预留）',
+        uploadAttachment: '上传附件',
+        attachmentReserved: '暂无附件',
+        totalAmount: '采购总额',
         details: '入库明细',
       },
       audit: {
@@ -361,6 +387,8 @@ const resources = {
         newest: '时间从新到旧',
         oldest: '时间从旧到新',
         forbidden: '403 Unauthorized',
+        export: '导出 CSV',
+        exportFailed: '导出失败，请稍后重试',
       },
       settings: {
         sections: '设置分区',
@@ -475,6 +503,7 @@ const resources = {
       common: { appName: 'Nekolinic', none: '-', empty: 'Nothing here', noData: 'No data', patient: 'Patient', doctor: 'Doctor', amount: 'Amount', createdAt: 'Created', status: 'Status', operator: 'Operator', actions: 'Actions', cancel: 'Cancel', save: 'Save', confirm: 'Confirm', edit: 'Edit', unknown: 'Unknown', loading: 'Loading', languageChinese: '中文', languageEnglish: 'English', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed' },
       status: { DRAFT: 'Draft', CONFIRMED: 'Confirmed', PAID: 'Paid', DISPENSED: 'Dispensed', CANCELLED: 'Cancelled', PENDING: 'Pending', VOID: 'Void', RECEIVED: 'Received', ACTIVE: 'Active' },
       nav: { dashboard: 'Dashboard', patients: 'Patients', prescriptions: 'Prescriptions', pharmacy: 'Pharmacy', payments: 'Payments', purchases: 'Purchases', audit: 'Audit', settings: 'Settings', open: 'Open navigation', logout: 'Sign out' },
+      workflow: { tasks: 'Tasks', totalTasks: 'Total tasks', overdueTasks: 'Overdue', claim: 'Claim', resolve: 'Complete', openTask: 'Open', claimedBy: 'Claimed by', waiting: 'Waiting', noTasks: 'No pending tasks', taskPaymentRequired: 'Payment required', taskPaymentConfirm: 'Confirm payment', taskDispense: 'Dispense medication', taskRefund: 'Confirm refund', taskDefault: 'Pending action', taskClaimed: 'Claimed' },
       notifications: { title: 'Recent notifications', empty: 'No notifications', clearOne: 'Clear {{title}}', clearAll: 'Clear recent notifications', bell: 'Notifications' },
       login: { title: 'Sign in', hint: 'Sign in to continue to Nekolinic', username: 'Username', password: 'Password', submit: 'Sign in', invalid: 'Sign-in failed. Check your username and password.', description: 'One workspace for clinical care, pharmacy, and operations', language: 'Language', version: 'Nekolinic Version {{version}}' },
       toolbar: { grouping: 'Group by', sorting: 'Sort by', group: 'Group', filter: 'Filter', sort: 'Sort' },
@@ -482,9 +511,9 @@ const resources = {
       patients: { title: 'Patients', activeCount: '{{count}} active patients', create: 'New', search: 'Name or phone', noContact: 'No contact information', noPhone: 'No phone', noIdCard: 'No ID number', patientId: 'Patient ID: {{id}}', editProfile: 'Edit profile', merge: 'Merge patient', addRecord: 'Add medical record', createPrescription: 'Create prescription', records: 'Medical records', prescriptions: 'Prescriptions', noRecords: 'No medical records', noPrescriptions: 'No related prescriptions', visitRecord: 'Visit record', chiefComplaint: 'Chief complaint', diagnosis: 'Diagnosis', notes: 'Clinical notes', noNotes: 'No additional notes', createTitle: 'New patient', editTitle: 'Edit patient', name: 'Name', gender: 'Gender', phone: 'Phone', idCard: 'ID number', genderUnknown: 'Unknown', genderUnspecified: 'Unspecified', genderMale: 'Male', genderFemale: 'Female', mergeTitle: 'Merge patient', mergeWarning: 'The current patient is kept. The duplicate is soft-deleted, cannot be restored, and remains available for audit.', duplicatePatient: 'Duplicate patient', mergeSuccess: 'Patients merged', mergeSuccessDetail: 'The duplicate patient was soft-deleted and retained for audit.', noContactOption: 'No contact information', addRecordTitle: 'Add record · {{name}}', doctorFallback: 'Doctor', sortNewest: 'Newest', sortOldest: 'Oldest', sortNameAsc: 'Name A-Z', sortNameDesc: 'Name Z-A', groupNone: 'No grouping', groupGender: 'By gender' },
       prescriptions: { title: 'Prescriptions', count: '{{count}} records', search: 'Prescription number or patient', sortNewest: 'Newest', sortOldest: 'Oldest', sortAmount: 'Highest amount', groupStatus: 'By status', groupNone: 'No grouping', prescriptionId: 'Prescription ID: {{id}}', edit: 'Edit prescription', cancel: 'Cancel prescription', confirm: 'Confirm prescription', registerPayment: 'Register payment', pendingPayment: 'Payment pending', cancellationReason: 'Cancellation reason', drugItems: 'Drug items', itemCount: '{{count}} items', noUsage: 'No directions', minUnitCount: '{{count}} minimum units', paymentOrderNo: 'Payment order number', receivableAmount: 'Amount due', paymentChannel: 'Payment channel', cash: 'Cash', wechat: 'WeChat Pay', alipay: 'Alipay', card: 'Bank card', cancelReason: 'Cancellation reason', createTitle: 'Create prescription for {{name}}', editTitle: 'Edit prescription · {{name}}', currentPatient: 'current patient', number: 'Prescription number', addDrug: 'Add drug', selectDrug: 'Select drug', selectDrugRequired: 'Select a drug', quantity: 'Quantity', quantityRequired: 'Enter a quantity', usage: 'Directions', usageSummary: 'Medication notes', stockAvailable: 'Stock {{count}}', availableStock: 'Available stock {{count}}', atLeastOneDrug: 'Add at least one drug', created: 'Prescription draft created', updated: 'Prescription updated', createFailed: 'Prescription creation failed', updateFailed: 'Prescription update failed', saveFailedDetail: 'Check inventory, drugs, and patient details.', insufficient: 'Insufficient stock', insufficientDetail: 'The prescribed quantity cannot exceed available stock.', confirmed: 'Prescription confirmed', confirmedDetail: 'Inventory has been reserved for this prescription.', confirmFailed: 'Confirmation failed', confirmFailedDetail: 'Check prescription items and sellable inventory.', paymentRegistered: 'Payment registered', paymentRegisteredDetail: 'The payment is pending confirmation.', paymentFailed: 'Payment registration failed', paymentFailedDetail: 'Check the amount and payment order number.', cancelled: 'Prescription cancelled', cancelledDetail: 'The record was retained and reserved inventory was released.', cancelFailed: 'Cancellation failed', cancelFailedDetail: 'The current state cannot be cancelled.' },
       pharmacy: { dispenseTab: 'Dispense queue', inventoryTab: 'Drug inventory', drugTypes: 'Drug types', stockTotal: 'Total stock', lowStock: 'Low stock', expiring90: 'Expiring within 90 days', kinds: 'types', units: 'units', search: 'Search product or generic name', createDrug: 'New drug', receiveDrug: 'Receive stock', sortStockAsc: 'Lowest stock', sortStockDesc: 'Highest stock', sortName: 'Name A-Z', allDrugs: 'All drugs', expiring: 'Expiring soon', drug: 'Drug', stockQuantity: 'Stock', batchCount: 'Batches', retailPrice: 'Retail price', editRetailPrice: 'Edit retail price for {{name}}', unsetPrice: 'Not set', nearestExpiry: 'Nearest expiry', normal: 'Normal', adjustStock: 'Adjust stock', adjustDrugStock: 'Adjust stock for {{name}}', emptyInventory: 'No drug inventory', prescriptionNo: 'Prescription', drugsAndQuantity: 'Drugs and quantity', viewDetails: 'View details', dispense: 'Dispense', confirmDispenseTitle: 'Confirm dispense?', confirmDispenseDetail: 'This deducts the selected batch inventory and records a transaction. It cannot be undone.', confirmDispense: 'Confirm dispense', prescriptionItems: 'Prescription items', noDrugItems: 'No drug items', dispenseDone: 'Dispense completed', dispenseDoneDetail: 'Inventory transactions were updated.', dispenseFailed: 'Dispense failed', dispenseFailedDetail: 'Check prescription status and inventory.', receiveTitle: 'Receive stock', receiptNoOptional: 'Purchase number (optional)', receiptNoPlaceholder: 'Leave blank to generate a time-based PO number', supplier: 'Supplier', drugType: 'Drug', newBatchNumber: 'Batch number', batchNumberPlaceholder: 'Example: 20260806-A01', expiry: 'Expiry date', receiveQuantity: 'Quantity received', purchasePrice: 'Purchase price', received: 'Stock received', receivedDetail: 'Purchase records and inventory transactions were updated.', receiveFailed: 'Receiving failed', receiveFailedDetail: 'Check the drug, batch number, expiry, quantity, and receipt number.', editPriceTitle: 'Edit retail price · {{name}}', priceUpdated: 'Retail price updated', priceUpdatedDetail: 'All batches of this drug now use the new retail price.', priceFailed: 'Retail price update failed', priceFailedDetail: 'Check the price and try again.', adjustTitle: 'Adjust stock · {{name}}', batch: 'Batch', currentStock: '{{batch}} · Current stock {{count}}', adjustmentQuantity: 'Adjustment', adjustmentHelp: 'Use a positive number for gains and a negative number for losses', adjustmentReason: 'Reason', adjusted: 'Stock adjusted', adjustedDetail: 'An inventory transaction recorded this adjustment.', adjustFailed: 'Stock adjustment failed', adjustFailedDetail: 'Inventory cannot become negative.', createDrugTitle: 'New drug', genericName: 'Generic name', genericNamePlaceholder: 'Example: Amoxicillin', productName: 'Product name', productNamePlaceholder: 'Example: Amoxil (optional)', manufacturer: 'Manufacturer', manufacturerPlaceholder: 'Example: Acme Pharmaceuticals', specification: 'Specification', specificationPlaceholder: 'Example: 250 mg × 24 capsules', dosageForm: 'Dosage form', dosageFormPlaceholder: 'Example: Capsule', barcode: 'Barcode', barcodePlaceholder: 'Scan or enter a package barcode (optional)', pinyinCode: 'Pinyin code', pinyinCodePlaceholder: 'Example: AMXL (optional)', packageUnit: 'Package unit', packageUnitPlaceholder: 'Example: Box', minUnit: 'Minimum unit', minUnitPlaceholder: 'Example: Capsule', packageSize: 'Package size', packageSizePlaceholder: 'Number of minimum units per package', drugCreated: 'Drug created', drugCreatedDetail: 'You can now create a batch and receive inventory.', drugCreateFailed: 'Drug creation failed', drugCreateFailedDetail: 'Check required fields and barcode uniqueness.' },
-      payments: { title: 'Payments', count: '{{count}} payment orders', search: 'Order number, channel, or prescription', sortNewest: 'Newest', sortOldest: 'Oldest', sortAmount: 'Highest amount', groupStatus: 'By status', groupNone: 'No grouping', paymentId: 'Payment ID: {{id}}', confirm: 'Confirm payment', prescription: 'Prescription', channel: 'Channel', confirmedAt: 'Confirmed at', confirmed: 'Payment confirmed', confirmedDetail: 'The prescription is ready for dispensing.', confirmFailed: 'Payment confirmation failed', confirmFailedDetail: 'Only pending payment orders can be confirmed.' },
+      payments: { title: 'Payments', count: '{{count}} payment orders', search: 'Order number, channel, prescription, or UUID', sortNewest: 'Newest', sortOldest: 'Oldest', sortAmount: 'Highest amount', groupStatus: 'By status', groupNone: 'No grouping', paymentId: 'Payment ID: {{id}}', confirm: 'Confirm payment', prescription: 'Prescription', channel: 'Channel', confirmedAt: 'Confirmed at', confirmed: 'Payment confirmed', confirmedDetail: 'The prescription is ready for dispensing.', confirmFailed: 'Payment confirmation failed', confirmFailedDetail: 'Only pending payment orders can be confirmed.' },
       purchases: { title: 'Purchase records', description: 'Financial statistics and receiving evidence', search: 'Purchase number, supplier, or operator', sortNewest: 'Most recently received', sortOldest: 'Earliest received', sortSupplier: 'Supplier A-Z', groupSupplier: 'By supplier', groupNone: 'No grouping', drug: 'Drug', batch: 'Batch', quantity: 'Quantity', unitPrice: 'Purchase price', receivedAt: 'Received at', attachment: 'Attachment', attachmentReserved: 'No attachment (reserved for future support)', details: 'Received items' },
-      audit: { title: 'Audit logs', description: 'Review database changes and their operators', table: 'Table', operator: 'Operator', action: 'Action', createdAt: 'Occurred at', recordId: 'Record UUID', requestId: 'Request UUID', before: 'Before', after: 'After', allTables: 'All tables', allOperators: 'All operators', allActions: 'All actions', newest: 'Newest first', oldest: 'Oldest first', dateStart: 'YYYYMMDD', dateEnd: 'YYYYMMDD', dateRange: 'YYYYMMDD-YYYYMMDD', forbidden: '403 Unauthorized' },
+      audit: { title: 'Audit logs', description: 'Review database changes and their operators', table: 'Table', operator: 'Operator', action: 'Action', createdAt: 'Occurred at', recordId: 'Record UUID', requestId: 'Request UUID', before: 'Before', after: 'After', allTables: 'All tables', allOperators: 'All operators', allActions: 'All actions', newest: 'Newest first', oldest: 'Oldest first', dateStart: 'YYYYMMDD', dateEnd: 'YYYYMMDD', dateRange: 'YYYYMMDD-YYYYMMDD', forbidden: '403 Unauthorized', export: 'Export CSV', exportFailed: 'Export failed. Please try again.' },
       settings: {
         title: 'Settings', sections: 'Settings sections', intro: 'Save interface and session preferences for the current user', display: 'Display preferences', displayDescription: 'Preferences are scoped to the current account and client', theme: 'Theme', themeDescription: 'Switch between the light and dark workspaces', language: 'Language', languageDescription: 'Change interface and component language', pageSize: 'Default page size', pageSizeDescription: 'Set the default record count for lists and tables', account: 'Current account', accountDescription: 'Current identity and effective operation permissions', security: 'Session security', securityDescription: 'Manage your password and this browser session', password: 'Change password', logout: 'Sign out of this session', light: 'Light', dark: 'Dark', username: 'Username', userId: 'User UUID', name: 'Name', role: 'Role', permissions: 'Permissions', userManagement: 'User management', userManagementDescription: 'Register users, deactivate accounts, and control operation permissions', registerUser: 'Register user', userAccount: 'User', status: 'Status', active: 'Active', inactive: 'Inactive', adminPermissionsFixed: 'Administrators always have every permission', morePermissions: '{{count}} more', editPermissions: 'Edit permissions', editPermissionsFor: 'Edit permissions · {{name}}', userCreated: 'User created', userCreateFailed: 'Could not create user. Check the username and form values.', userStatusUpdated: 'User status updated', userStatusFailed: 'Could not update user status', permissionsUpdated: 'User permissions updated', permissionsFailed: 'Could not update user permissions', preferencesSaved: 'Preferences saved', preferencesFailed: 'Could not save preferences', passwordChanged: 'Password changed. Sign in again.', passwordFailed: 'Password change failed', passwordsMismatch: 'New passwords do not match', currentPassword: 'Current password', newPassword: 'New password', confirmPassword: 'Confirm new password',
         roles: { doc: 'Doctor', nurse: 'Nurse', admin: 'Administrator' },
@@ -496,13 +525,30 @@ const resources = {
 
 void i18n.use(initReactI18next).init({
   resources,
-  lng: localStorage.getItem('language') || 'zh-CN',
-  fallbackLng: 'zh-CN',
+  lng: 'zh-CN',
+  fallbackLng: 'en-US',
   interpolation: { escapeValue: false },
 });
 
 i18n.addResourceBundle('en-US', 'translation', {
   pharmacy: {
+  noBatchAllocation: 'No batch allocation',
+    outOfStock: 'Out of stock',
+    adjustmentHistory: 'Adjustment history',
+    reverseAdjustment: 'Reverse adjustment',
+    reversalReason: 'Reversal reason',
+    adjustmentReversed: 'Adjustment reversed',
+    adjustmentReversedDetail: 'A reverse inventory transaction was recorded.',
+    adjustmentReverseFailed: 'Could not reverse adjustment',
+    adjustmentReverseFailedDetail: 'Check the adjustment status and current stock.',
+    expiredProcessTitle: 'Process expired medication?',
+    expiredProcessWarning: 'Drug {{drug}}, batch {{batch}}, expired on {{date}}. It must be destroyed after processing and cannot be sold.',
+    expiredProcessConfirm: 'Confirm expired processing',
+    processExpired: 'Process expired',
+    expiredProcessed: 'Expired batch processed',
+    expiredProcessedDetail: 'The stock was cleared and an expiry loss transaction was recorded.',
+    expiredProcessFailed: 'Expired processing failed',
+    expiredProcessFailedDetail: 'Confirm the batch is expired and has no reserved stock.',
     retailPricePlaceholder: 'Example: 12.50',
     specificationPlaceholder: 'Example: 250 mg per capsule',
     expiresIn: '{{count}} days left',
@@ -513,6 +559,17 @@ i18n.addResourceBundle('en-US', 'translation', {
     batchReserved: 'Reserved stock {{count}}',
     batchSellable: 'Sellable stock {{count}}',
     batchExpiry: 'Expiry {{date}} ({{days}} days)',
+  },
+  prescriptions: {
+    paymentOrderNoOptional: 'Internal payment number (optional for cash)',
+    platformOrderNo: 'Payment platform order number',
+    platformOrderNoHint: 'Required for WeChat, Alipay, or an aggregator',
+    paymentFailedDetail: 'Check the amount, channel, and platform order number.',
+  },
+  purchases: {
+    uploadAttachment: 'Upload attachment',
+    attachmentReserved: 'No attachments',
+    totalAmount: 'Purchase total',
   },
   settings: {
     backgroundImage: 'Background image',
@@ -545,6 +602,262 @@ i18n.addResourceBundle('en-US', 'translation', {
     disabled: 'Disabled',
     minutes: '{{count}} minutes',
   },
+}, true, true);
+
+// Keep permission labels explicit in every supported language.  The API is the
+// source of truth for the permission keys; these labels are only presentation.
+const permissionLabels = {
+  prescription_create: 'Create and edit prescriptions', prescription_cancel: 'Cancel prescriptions',
+  drug_dispense: 'Dispense prescriptions', payment_read: 'Read payments', payment_create: 'Register payments',
+  purchase_read: 'Read purchases', purchase_receive: 'Receive stock', purchase_return: 'Return stock to suppliers',
+  system_config: 'System configuration', patient_read: 'Read patients', patient_create: 'Create patients',
+  patient_update: 'Edit patients', patient_merge: 'Merge duplicate patients', medical_record_read: 'Read medical records',
+  medical_record_create: 'Create medical records', prescription_read: 'Read prescriptions', inventory_read: 'Read inventory',
+  drug_price_update: 'Change retail prices', prescription_return: 'Process patient returns and refunds',
+  inventory_adjustment_read: 'Read adjustment history', inventory_adjustment_create: 'Create inventory adjustments',
+  inventory_adjustment_reverse: 'Reverse inventory adjustments', audit_read: 'Read audit logs', user_manage: 'Manage users',
+  workflow_read: 'Read workflow tasks', workflow_claim: 'Claim workflow tasks', workflow_resolve: 'Resolve workflow tasks',
+};
+const japanesePermissionLabels = {
+  prescription_create: '処方箋の作成と編集', prescription_cancel: '処方箋のキャンセル', drug_dispense: '処方薬の調剤',
+  payment_read: '支払い情報の閲覧', payment_create: '支払いの登録', purchase_read: '仕入れ記録の閲覧', purchase_receive: '薬品の入庫',
+  purchase_return: '仕入先への返品', system_config: 'システム設定', patient_read: '患者情報の閲覧', patient_create: '患者の登録',
+  patient_update: '患者情報の編集', patient_merge: '重複患者の統合', medical_record_read: '診療記録の閲覧', medical_record_create: '診療記録の作成',
+  prescription_read: '処方箋の閲覧', inventory_read: '在庫の閲覧', drug_price_update: '販売価格の変更', prescription_return: '患者の返品・返金処理',
+  inventory_adjustment_read: '在庫調整履歴の閲覧', inventory_adjustment_create: '在庫調整の作成', inventory_adjustment_reverse: '在庫調整の取消',
+  audit_read: '監査ログの閲覧', user_manage: 'ユーザー管理', workflow_read: 'ワークフロータスクの閲覧',
+  workflow_claim: 'ワークフロータスクの担当取得', workflow_resolve: 'ワークフロータスクの完了処理',
+};
+i18n.addResourceBundle('en-US', 'translation', {
+  common: { languageJapanese: '日本語' },
+  settings: {
+    about: 'About', aboutDescription: 'Application information and implementation details', aboutProduct: 'Product',
+    aboutVersion: 'Version', aboutEnvironment: 'Environment', aboutStack: 'Technology stack', aboutSecurity: 'Security model',
+    aboutSecurityValue: 'RBAC permissions, immutable audit logs, and transactional workflows', permissionLabels,
+  },
+}, true, true);
+i18n.addResourceBundle('zh-CN', 'translation', {
+  common: { languageJapanese: '日本語' },
+  settings: {
+    about: '关于', aboutDescription: '应用信息与实现说明', aboutProduct: '产品', aboutVersion: '版本',
+    aboutEnvironment: '运行环境', aboutStack: '技术栈', aboutSecurity: '安全模型',
+    aboutSecurityValue: 'RBAC 权限、不可变审计日志与事务工作流',
+    permissionLabels: {
+      prescription_create: '开具和编辑处方', prescription_cancel: '取消处方', drug_dispense: '处方发药',
+      payment_read: '查看支付单', payment_create: '登记收款', purchase_read: '查看采购记录', purchase_receive: '药品入库',
+      purchase_return: '退回供应商库存', system_config: '系统配置', patient_read: '查看患者', patient_create: '创建患者',
+      patient_update: '编辑患者', patient_merge: '合并重复患者', medical_record_read: '查看病历', medical_record_create: '创建病历',
+      prescription_read: '查看处方', inventory_read: '查看库存', drug_price_update: '修改零售价', prescription_return: '处理患者退药退费',
+      inventory_adjustment_read: '查看库存调整记录', inventory_adjustment_create: '创建库存调整', inventory_adjustment_reverse: '撤销库存调整',
+      audit_read: '查看审计日志', user_manage: '管理用户', workflow_read: '查看待办任务', workflow_claim: '领取待办任务', workflow_resolve: '处理待办任务',
+    },
+  },
+}, true, true);
+
+i18n.addResourceBundle('ja-JP', 'translation', {
+  common: {
+    appName: 'Nekolinic', none: '-', empty: 'ここには何もありません', noData: 'データなし', patient: '患者', doctor: '医師', amount: '金額',
+    createdAt: '作成日時', status: 'ステータス', operator: '操作者', actions: '操作', cancel: 'キャンセル', save: '保存', confirm: '確認',
+    edit: '編集', unknown: '不明', loading: '読み込み中', languageChinese: '中文', languageEnglish: 'English', languageJapanese: '日本語',
+    copy: 'コピー', copied: 'コピーしました', copyFailed: 'コピーに失敗しました', loadFailed: '読み込みに失敗しました。後でもう一度お試しください',
+  },
+  status: { DRAFT: '下書き', CONFIRMED: '確認済み', PAID: '支払済み', DISPENSED: '調剤済み', CANCELLED: 'キャンセル', PENDING: '保留中', VOID: '無効', RECEIVED: '入庫済み', ACTIVE: '有効' },
+  nav: { dashboard: 'ダッシュボード', patients: '患者', prescriptions: '処方箋', pharmacy: '薬局', payments: '支払い', purchases: '仕入れ', audit: '監査', settings: '設定', open: 'ナビゲーションを開く', logout: 'ログアウト' },
+  workflow: { tasks: 'タスク', totalTasks: 'タスク総数', overdueTasks: '期限超過', claim: '担当する', resolve: '完了', openTask: '開く', claimedBy: '担当者', waiting: '待機中', noTasks: '保留中のタスクはありません', taskPaymentRequired: '支払い待ち', taskPaymentConfirm: '支払いを確認', taskDispense: '調剤待ち', taskRefund: '返金を確認', taskDefault: '対応待ち', taskClaimed: '担当済み' },
+  notifications: { title: '最近の通知', empty: '通知はありません', clearOne: '{{title}}を削除', clearAll: '最近の通知をすべて削除', bell: '通知' },
+  login: { title: 'ログイン', hint: 'Nekolinicを続けて使用するにはログインしてください', username: 'ユーザー名', password: 'パスワード', submit: 'ログイン', invalid: 'ログインに失敗しました。アカウントとパスワードを確認してください', description: '診療・薬局・運営を一つにするワークスペース', language: '言語', version: 'Nekolinic Version {{version}}' },
+  toolbar: { grouping: 'グループ', sorting: '並べ替え', group: 'グループ', filter: '絞り込み', sort: '並べ替え' },
+  dashboard: { title: 'ダッシュボード', welcome: 'おかえりなさい、{{name}}', welcomeTitle: '{{name}}さん、おかえりなさい', patients: '有効な患者', pendingDispense: '調剤待ち', lowStock: '在庫アラート', pendingPayment: '支払い確認待ち', queue: '作業キュー', dispense: '調剤キュー', expiring: 'まもなく期限切れ', inventoryNormal: '在庫は正常です', lowStockCount: '{{count}}件の在庫アラート' },
+  patients: { title: '患者', activeCount: '{{count}}人の有効な患者', create: '新規', search: '氏名、電話番号、UUID', noContact: '連絡先情報なし', noPhone: '電話番号なし', noIdCard: '身分証番号なし', patientId: '患者ID: {{id}}', editProfile: '患者情報を編集', merge: '患者を統合', addRecord: '診療記録を追加', createPrescription: 'この患者の処方箋を作成', records: '診療記録', prescriptions: '処方箋', noRecords: '診療記録はありません', noPrescriptions: '関連する処方箋はありません', visitRecord: '受診記録', chiefComplaint: '主訴', diagnosis: '診断', notes: '診療メモ', noNotes: '追加メモなし', name: '氏名', gender: '性別', phone: '電話番号', idCard: '身分証番号', genderUnknown: '不明', genderUnspecified: '未指定', genderMale: '男性', genderFemale: '女性', mergeTitle: '患者を統合', duplicatePatient: '重複患者', addRecordTitle: '記録を追加・{{name}}', doctorFallback: '医師', sortNewest: '新しい順', sortOldest: '古い順', sortNameAsc: '氏名順（昇順）', sortNameDesc: '氏名順（降順）', groupNone: 'グループなし', groupGender: '性別ごと' },
+  prescriptions: { title: '処方箋', count: '{{count}}件', search: '処方箋番号、患者、UUID', sortNewest: '新しい順', sortOldest: '古い順', sortAmount: '金額の高い順', groupStatus: 'ステータスごと', groupNone: 'グループなし', prescriptionId: '処方箋ID: {{id}}', edit: '処方箋を編集', cancel: '処方箋をキャンセル', confirm: '処方箋を確認', registerPayment: '支払いを登録', pendingPayment: '支払い待ち', cancellationReason: 'キャンセル理由', drugItems: '薬品明細', itemCount: '{{count}}品目', noUsage: '用法なし', paymentOrderNo: '支払い番号', receivableAmount: '請求額', paymentChannel: '支払方法', cash: '現金', wechat: 'WeChat Pay', alipay: 'Alipay', card: 'カード', createTitle: '{{name}}の処方箋を作成', addDrug: '薬品を追加', selectDrug: '薬品を選択', quantity: '数量', usage: '用法', confirmFailed: '確認に失敗しました', paymentRegistered: '支払いを登録しました' },
+  pharmacy: { dispenseTab: '調剤キュー', inventoryTab: '薬品在庫', drugTypes: '薬品種類', stockTotal: '総在庫', lowStock: '低在庫', expiring90: '90日以内に期限切れ', kinds: '種類', units: '単位', search: '商品名または一般名を検索', createDrug: '薬品を新規登録', receiveDrug: '入庫', sortStockAsc: '在庫の少ない順', sortStockDesc: '在庫の多い順', sortName: '名称順', allDrugs: 'すべての薬品', expiring: '期限間近', drug: '薬品', stockQuantity: '在庫', batchCount: 'バッチ数', retailPrice: '販売価格', nearestExpiry: '最短期限', normal: '正常', adjustStock: '在庫調整', emptyInventory: '薬品在庫はありません', prescriptionNo: '処方箋', drugsAndQuantity: '薬品と数量', viewDetails: '詳細を見る', dispense: '調剤', receiveTitle: '入庫', supplier: '仕入先', expiry: '有効期限', receiveQuantity: '入庫数量', purchasePrice: '仕入価格', received: '入庫しました', adjustTitle: '在庫調整・{{name}}', batch: 'バッチ', adjustmentQuantity: '調整数量', adjustmentReason: '理由', adjusted: '在庫を調整しました', genericName: '一般名', productName: '商品名', manufacturer: 'メーカー', specification: '規格', dosageForm: '剤形', barcode: 'バーコード', pinyinCode: 'ピンインコード', drugCreated: '薬品を登録しました' },
+  payments: { title: '支払い', count: '{{count}}件の支払い', search: '注文番号、方法、処方箋、UUID', sortNewest: '新しい順', sortOldest: '古い順', sortAmount: '金額の高い順', groupStatus: 'ステータスごと', groupNone: 'グループなし', paymentId: '支払いID: {{id}}', confirm: '支払いを確認', prescription: '処方箋', channel: '方法', confirmedAt: '確認日時', confirmed: '支払いを確認しました', confirmFailed: '支払い確認に失敗しました' },
+  purchases: { title: '仕入れ記録', description: '金額集計と入庫記録', search: '仕入れ番号、仕入先、操作者、UUID', sortNewest: '新しい順', sortOldest: '古い順', sortSupplier: '仕入先順', groupSupplier: '仕入先ごと', groupNone: 'グループなし', drug: '薬品', batch: 'バッチ', quantity: '数量', unitPrice: '仕入価格', receivedAt: '入庫日時', attachment: '添付ファイル', details: '入庫明細' },
+  audit: { title: '監査ログ', description: 'データ変更と操作者を確認', table: 'テーブル', operator: '操作者', action: '操作', createdAt: '発生日時', recordId: 'レコードUUID', requestId: 'リクエストUUID', before: '変更前', after: '変更後', allTables: 'すべてのテーブル', allOperators: 'すべての操作者', allActions: 'すべての操作', newest: '新しい順', oldest: '古い順', dateStart: 'YYYYMMDD', dateEnd: 'YYYYMMDD', dateRange: 'YYYYMMDD-YYYYMMDD', forbidden: '403 Unauthorized', export: 'CSVを出力', exportFailed: '出力に失敗しました' },
+  settings: { title: '設定', sections: '設定セクション', intro: '現在のアカウントの表示とセッション設定', display: '表示設定', displayDescription: '現在のアカウントとブラウザに保存されます', theme: 'テーマ', themeDescription: 'ライトまたはダークテーマを選択', language: '言語', languageDescription: '画面とコンポーネントの言語', pageSize: '既定のページサイズ', pageSizeDescription: '一覧と表の表示件数', account: '現在のアカウント', accountDescription: '現在のユーザー情報と有効な権限', security: 'セッションセキュリティ', securityDescription: 'パスワードとブラウザセッションを管理', about: 'このアプリについて', aboutDescription: 'アプリケーション情報と実装の概要', aboutProduct: '製品', aboutVersion: 'バージョン', aboutEnvironment: '環境', aboutStack: '技術スタック', aboutSecurity: 'セキュリティモデル', aboutSecurityValue: 'RBAC権限、改ざん防止監査ログ、トランザクションワークフロー', password: 'パスワードを変更', logout: 'このセッションからログアウト', light: 'ライト', dark: 'ダーク', username: 'ユーザー名', userId: 'ユーザーUUID', name: '氏名', role: 'ロール', permissions: '権限', userManagement: 'ユーザー管理', registerUser: 'ユーザーを登録', userAccount: 'ユーザー', status: '状態', active: '有効', inactive: '無効', editPermissions: '権限を編集', preferencesSaved: '設定を保存しました', preferencesFailed: '設定の保存に失敗しました', permissionLabels: japanesePermissionLabels },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  prescriptions: {
+    refundBeforeDispense: '\u672a\u53d1\u836f\u9000\u8d39',
+    refundBeforeDispenseTitle: '\u672a\u53d1\u836f\u9000\u8d39',
+    refundBeforeDispenseWarning: '\u8be5\u5904\u65b9\u5df2\u6536\u6b3e\u4f46\u5c1a\u672a\u53d1\u836f\u3002\u786e\u8ba4\u540e\u5c06\u91ca\u653e\u9884\u7559\u5e93\u5b58\u3001\u5c06\u5904\u65b9\u6807\u8bb0\u4e3a\u53d6\u6d88\u5e76\u751f\u6210\u5f85\u5904\u7406\u9000\u8d39\u5355\u3002',
+    refundAmount: '\u5c06\u751f\u6210\u9000\u8d39\u91d1\u989d\uff1a{{amount}}',
+    refundSubmit: '\u751f\u6210\u9000\u8d39\u5355',
+    returnMedication: '\u9000\u836f\u9000\u8d39',
+    returnTitle: '\u9000\u836f\u5e76\u751f\u6210\u9000\u8d39\u5355',
+    returnReason: '\u9000\u8d27\u539f\u56e0',
+    returnReasonPlaceholder: '\u8bf7\u8bf4\u660e\u9000\u836f\u6216\u9000\u8d39\u539f\u56e0',
+    returnQuantity: '\u9000\u56de\u6570\u91cf',
+    returnQuantityHint: '\u5df2\u53d1\u836f\u6700\u591a {{count}} \u4e2a\u6700\u5c0f\u5355\u4f4d',
+    returnQuantityExceeded: '\u4e0d\u80fd\u8d85\u8fc7\u5269\u4f59\u53ef\u9000\u6570\u91cf {{count}}',
+    returnAction: '\u5904\u7406\u65b9\u5f0f',
+    restock: '\u91cd\u65b0\u5165\u5e93',
+    dispose: '\u62a5\u635f\u9500\u6bc1',
+    returnNoBatch: '\u6ca1\u6709\u53d1\u836f\u6279\u6b21\u8bb0\u5f55',
+    returnAmountCalculated: '\u9000\u8d39\u91d1\u989d\u6309\u9000\u56de\u836f\u54c1\u7684\u5b9e\u9645\u6570\u91cf\u81ea\u52a8\u8ba1\u7b97',
+    returnAmountPreview: '\u9884\u8ba1\u9000\u8d39\u91d1\u989d\uff1a{{amount}}',
+    returnSubmit: '\u63d0\u4ea4\u9000\u836f\u9000\u8d39',
+    returned: '\u9000\u836f\u9000\u8d39\u5355\u5df2\u751f\u6210',
+    returnedDetail: '\u9000\u8d39\u5355 {{refundNo}} \u5df2\u8bb0\u5f55\uff0c\u91d1\u989d\u5f85\u5904\u7406',
+    returnFailed: '\u9000\u836f\u9000\u8d39\u5931\u8d25',
+    returnFailedDetail: '\u8bf7\u68c0\u67e5\u5904\u65b9\u72b6\u6001\u3001\u9000\u56de\u6570\u91cf\u548c\u539f\u59cb\u6279\u6b21',
+    returnNoItems: '\u8bf7\u81f3\u5c11\u9009\u62e9\u4e00\u4e2a\u9000\u56de\u836f\u54c1',
+    refundOrders: '\u9000\u8d39\u5355',
+  },
+  pharmacy: {
+    selectDrug: '\u9009\u62e9\u836f\u54c1',
+    drugRequired: '\u8bf7\u9009\u62e9\u836f\u54c1',
+    addReceiveItem: '\u6dfb\u52a0\u5165\u5e93\u836f\u54c1\u6216\u65b0\u6279\u6b21',
+  },
+  purchases: {
+    returnStock: '\u9000\u56de\u4f9b\u5e94\u5546',
+    returnDocuments: '\u9000\u8d27\u5355',
+    returnTitle: '\u9000\u56de\u4f9b\u5546\u5e76\u751f\u6210\u9000\u8d39\u5355',
+    returnWarning: '\u9000\u8d27\u4f1a\u51cf\u5c11\u5bf9\u5e94\u6279\u6b21\u7684\u53ef\u9500\u552e\u5e93\u5b58\uff0c\u5e76\u751f\u6210\u8d1f\u91d1\u989d\u9000\u8d27\u5355\u3002',
+    returnQuantity: '\u9000\u56de\u6570\u91cf',
+    returnAmountPreview: '\u9884\u8ba1\u9000\u8d39\u91d1\u989d\uff1a{{amount}}',
+    returnQuantityHint: '\u5df2\u6536\u8d27\u6700\u591a {{count}} \u4e2a\u6700\u5c0f\u5355\u4f4d',
+    remainingReturnable: '\u5269\u4f59\u53ef\u9000 {{count}}',
+    returnQuantityExceeded: '\u4e0d\u80fd\u8d85\u8fc7\u5269\u4f59\u53ef\u9000\u6570\u91cf {{count}}',
+    returnReason: '\u9000\u8d27\u539f\u56e0',
+    returnSubmit: '\u63d0\u4ea4\u9000\u8d27',
+    returnNoItems: '\u8bf7\u81f3\u5c11\u9009\u62e9\u4e00\u9879\u9000\u8d27\u6570\u91cf',
+    returnedDetail: '\u4f9b\u5e94\u5546\u9000\u8d27\u5355 {{returnNo}} \u5df2\u751f\u6210',
+    returnFailed: '\u4f9b\u5e94\u5546\u9000\u8d27\u5931\u8d25',
+  },
+  payments: {
+    refundOrders: '\u9000\u8d39\u5355',
+    confirmRefund: '\u786e\u8ba4\u9000\u8d39',
+    refundConfirmed: '\u9000\u8d39\u5df2\u786e\u8ba4',
+    refundConfirmFailed: '\u9000\u8d39\u786e\u8ba4\u5931\u8d25',
+  },
+}, true, true);
+
+i18n.addResourceBundle('en-US', 'translation', {
+  prescriptions: {
+    refundBeforeDispense: 'Refund before dispense',
+    refundBeforeDispenseTitle: 'Refund paid prescription before dispense',
+    refundBeforeDispenseWarning: 'This prescription is paid but has not been dispensed. Confirming will release its inventory reservation, cancel the prescription, and create a pending refund order.',
+    refundAmount: 'Refund amount: {{amount}}',
+    refundSubmit: 'Create refund order',
+    returnMedication: 'Return medication and refund',
+    returnTitle: 'Return medication and create refund order',
+    returnReason: 'Return reason',
+    returnReasonPlaceholder: 'Explain why the medication is being returned or refunded',
+    returnQuantity: 'Quantity to return',
+    returnQuantityHint: 'Up to {{count}} minimum units dispensed',
+    returnQuantityExceeded: 'Cannot exceed the remaining returnable quantity {{count}}',
+    returnAction: 'Return handling',
+    restock: 'Restock',
+    dispose: 'Dispose',
+    returnNoBatch: 'No dispense batch recorded',
+    returnAmountCalculated: 'The refund is calculated from the actual quantities returned.',
+    returnAmountPreview: 'Estimated refund: {{amount}}',
+    returnSubmit: 'Submit return and refund',
+    returned: 'Return and refund order created',
+    returnedDetail: 'Refund order {{refundNo}} was recorded and is pending processing.',
+    returnFailed: 'Return and refund failed',
+    returnFailedDetail: 'Check the prescription status, return quantity, and original batches.',
+    returnNoItems: 'Select at least one medication to return.',
+    refundOrders: 'Refund orders',
+  },
+  pharmacy: {
+    selectDrug: 'Select drug',
+    drugRequired: 'Select a drug',
+    addReceiveItem: 'Add drug or new batch',
+  },
+  purchases: {
+    returnStock: 'Return to supplier',
+    returnDocuments: 'Supplier return documents',
+    returnTitle: 'Return to supplier and create credit document',
+    returnWarning: 'The return reduces sellable stock for the selected received batches and creates a negative-value supplier return document.',
+    returnQuantity: 'Quantity to return',
+    returnAmountPreview: 'Estimated credit amount: {{amount}}',
+    returnQuantityHint: 'Up to {{count}} minimum units received',
+    remainingReturnable: '{{count}} remaining returnable',
+    returnQuantityExceeded: 'Cannot exceed the remaining returnable quantity {{count}}',
+    returnReason: 'Return reason',
+    returnSubmit: 'Submit supplier return',
+    returnNoItems: 'Select at least one return quantity.',
+    returnedDetail: 'Supplier return {{returnNo}} was created.',
+    returnFailed: 'Supplier return failed',
+  },
+  payments: {
+    refundOrders: 'Refund orders',
+    confirmRefund: 'Confirm refund',
+    refundConfirmed: 'Refund confirmed',
+    refundConfirmFailed: 'Refund confirmation failed',
+  },
+}, true, true);
+
+// Domain additions introduced after the initial Japanese dictionary.
+i18n.addResourceBundle('ja-JP', 'translation', {
+  prescriptions: {
+    refundBeforeDispense: '調剤前の返金', refundBeforeDispenseTitle: '調剤前に返金',
+    refundBeforeDispenseWarning: '支払い済みですが、まだ調剤されていません。確認すると在庫予約を解放し、処方箋をキャンセルして返金待ちの伝票を作成します。',
+    refundAmount: '返金額: {{amount}}', refundSubmit: '返金伝票を作成', returnMedication: '薬品を返品して返金',
+    returnTitle: '薬品を返品して返金伝票を作成', returnReason: '返品理由', returnReasonPlaceholder: '返品または返金の理由を入力',
+    returnQuantity: '返品数量', returnQuantityHint: '調剤済みの最小単位 {{count}} 個まで', returnQuantityExceeded: '残りの返品可能数量 {{count}} 個を超えています',
+    returnAction: '処理方法', restock: '再入庫', dispose: '廃棄', returnNoBatch: '調剤バッチの記録がありません',
+    returnAmountCalculated: '返金額は実際の返品数量から自動計算されます', returnAmountPreview: '返金予定額: {{amount}}',
+    returnSubmit: '返品・返金を申請', returned: '返品・返金伝票を作成しました', refundOrders: '返金伝票',
+  },
+  pharmacy: {
+    noBatchAllocation: 'バッチ割当なし', outOfStock: '在庫なし', adjustmentHistory: '在庫調整履歴', reverseAdjustment: '調整を取消',
+    reversalReason: '取消理由', adjustmentReversed: '在庫調整を取消しました', processExpired: '期限切れ処理', expired: '期限切れ', expiresToday: '本日期限切れ',
+    expiresIn: '残り{{count}}日', expiredBy: '{{count}}日超過', batchAvailable: '現在庫 {{count}}', batchReserved: '予約在庫 {{count}}',
+    batchSellable: '販売可能在庫 {{count}}', batchExpiry: '期限 {{date}}（{{days}}日）', selectDrug: '薬品を選択', drugRequired: '薬品を選択してください',
+    addReceiveItem: '薬品または新しいバッチを追加', retailPricePlaceholder: '例: 12.50', specificationPlaceholder: '例: 1カプセル 250mg',
+  },
+  payments: { refundOrders: '返金伝票', confirmRefund: '返金を確認', refundConfirmed: '返金を確認しました', refundConfirmFailed: '返金確認に失敗しました' },
+  purchases: {
+    uploadAttachment: '添付ファイルをアップロード', attachmentReserved: '添付ファイルなし', totalAmount: '仕入れ合計', returnStock: '仕入先へ返品',
+    returnDocuments: '返品伝票', returnTitle: '仕入先へ返品して伝票を作成', returnWarning: '選択した入庫バッチの販売可能在庫を減らし、負の金額の返品伝票を作成します。',
+    returnQuantity: '返品数量', returnAmountPreview: '返金予定額: {{amount}}', returnQuantityHint: '入庫済み最小単位 {{count}} 個まで',
+    remainingReturnable: '残り返品可能数 {{count}}', returnQuantityExceeded: '残り返品可能数 {{count}} を超えています', returnReason: '返品理由', returnSubmit: '仕入先返品を申請',
+    returnNoItems: '返品数量を少なくとも1件入力してください', returnedDetail: '仕入先返品 {{returnNo}} を作成しました', returnFailed: '仕入先返品に失敗しました',
+  },
+  settings: {
+    backgroundImage: '背景画像', backgroundImageDescription: 'アップロードとギャラリーでブラウザ背景を管理', backgroundImagePlaceholder: '例: /backgrounds/clinic.jpg',
+    backgroundBrightness: '背景の明るさ', backgroundBrightnessDescription: 'コンテンツ面を変えずに画像の明るさを調整', backgroundBlur: '背景のぼかし', backgroundBlurDescription: '画像のぼかし量を調整',
+    backgroundOverlayStrength: 'オーバーレイ強度', backgroundOverlayStrengthDescription: 'すりガラスオーバーレイの透明度と明るさを調整',
+    backgroundImageSelected: 'ギャラリー画像を適用中', backgroundImageNone: '背景画像は未設定', uploadBackground: '画像をアップロード', openBackgroundGallery: 'ギャラリーを開く',
+    backgroundUploaded: '背景画像をアップロードしました', backgroundUploadFailed: '背景画像のアップロードに失敗しました', backgroundGallery: '背景ギャラリー', applyBackground: '選択画像を適用',
+    deleteSelectedBackgrounds: '選択画像を削除', backgroundDeleted: '背景画像を削除しました', backgroundDeleteFailed: '背景画像の削除に失敗しました', backgroundApplied: '背景を適用しました',
+    backgroundRotation: '画像ローテーション', backgroundRotationDescription: '選択した画像を自動で切り替え', backgroundRotationInterval: '切り替え間隔', backgroundRotationIntervalDescription: '画像の自動切り替え間隔',
+    backgroundRotationSelectionHint: '複数選択するとローテーションに含まれます。適用は1枚選択時のみ可能', enabled: '有効', disabled: '無効', minutes: '{{count}}分',
+  },
+}, true, true);
+
+// Keep newly introduced or less frequently used labels visible in Japanese
+// mode while the domain dictionary grows; translated Japanese values above
+// take precedence over this English safety net.
+i18n.addResourceBundle(
+  'ja-JP',
+  'translation',
+  i18n.getResourceBundle('en-US', 'translation'),
+  true,
+  false,
+);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  audit: { operationType: '业务操作', summary: '摘要', aggregate: '业务对象', details: '明细', detailCount: '{{count}} 条明细' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  audit: { operationType: 'Business operation', summary: 'Summary', aggregate: 'Aggregate', details: 'Details', detailCount: '{{count}} details' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  audit: { operationType: '業務操作', summary: '概要', aggregate: '対象', details: '明細', detailCount: '{{count}}件の明細' },
+}, true, true);
+i18n.addResourceBundle('zh-CN', 'translation', {
+  settings: { aboutService: '服务状态', aboutDatabase: '数据库状态', aboutRepository: 'GitHub 仓库', aboutCopyright: '版权信息', aboutChecking: '检查中', aboutOnline: '服务正常', aboutOffline: '服务不可用', aboutConnected: '数据库正常', aboutUnavailable: '数据库不可用', aboutUpdate: '版本更新', aboutUpdateAvailable: '发现新版本 {{version}}', aboutUpToDate: '当前已是最新版本' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  settings: { aboutService: 'Service status', aboutDatabase: 'Database status', aboutRepository: 'GitHub repository', aboutCopyright: 'Copyright', aboutChecking: 'Checking', aboutOnline: 'Service online', aboutOffline: 'Service unavailable', aboutConnected: 'Database connected', aboutUnavailable: 'Database unavailable', aboutUpdate: 'Updates', aboutUpdateAvailable: 'Version {{version}} is available', aboutUpToDate: 'Up to date' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  settings: { aboutService: 'サービス状態', aboutDatabase: 'データベース状態', aboutRepository: 'GitHubリポジトリ', aboutCopyright: '著作権', aboutChecking: '確認中', aboutOnline: 'サービス稼働中', aboutOffline: 'サービス利用不可', aboutConnected: 'データベース接続済み', aboutUnavailable: 'データベース利用不可', aboutUpdate: '更新', aboutUpdateAvailable: '更新あり（{{version}}）', aboutUpToDate: '最新です' },
 }, true, true);
 
 export default i18n;

@@ -27,7 +27,7 @@ def test_bcrypt_password_hash_is_salted_and_verifiable():
     assert not verify_password("wrong password", first)
 
 
-def test_access_token_expires_in_four_hours(monkeypatch):
+def test_access_token_expires_in_thirty_minutes(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused")
     monkeypatch.setenv("JWT_SECRET", "test-secret-at-least-32-characters")
     get_settings.cache_clear()
@@ -36,7 +36,7 @@ def test_access_token_expires_in_four_hours(monkeypatch):
     claims = jwt.decode(token, "test-secret-at-least-32-characters", algorithms=["HS256"])
     assert claims["sub"] == str(user_id)
     assert claims["type"] == "access"
-    assert claims["exp"] - claims["iat"] == 4 * 60 * 60
+    assert claims["exp"] - claims["iat"] == 30 * 60
 
 
 def test_refresh_token_uses_uuid7_jti(monkeypatch):

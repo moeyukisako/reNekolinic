@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 class AuditLogResponse(BaseModel):
     id: UUID
+    event_id: UUID | None = None
     table_name: str
     record_id: UUID
     action: str
@@ -16,6 +17,19 @@ class AuditLogResponse(BaseModel):
     operator_name: str | None = None
     request_id: str | None
     created_at: datetime
+
+
+class AuditOperationResponse(BaseModel):
+    id: UUID
+    event_type: str
+    aggregate_type: str
+    aggregate_id: UUID
+    operator_id: UUID | None
+    operator_name: str | None = None
+    request_id: str | None
+    payload: dict[str, Any]
+    occurred_at: datetime
+    detail_count: int
 
 
 class AuditOperatorOption(BaseModel):

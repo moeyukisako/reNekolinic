@@ -22,16 +22,19 @@ class SqlAlchemyInventoryRepository:
         if quantity_min_unit <= 0:
             raise ValueError("quantity_min_unit must be positive")
 
-        batches = self._session.scalars(
-            select(InventoryBatch)
+        batch_ids = list(self._session.scalars(
+            select(InventoryBatch.id)
             .where(
                 InventoryBatch.drug_id == drug_id,
                 InventoryBatch.available_quantity_min > 0,
                 InventoryBatch.expire_date >= func.current_date(),
             )
-            .order_by(InventoryBatch.expire_date, InventoryBatch.id)
-            .with_for_update()
-        ).all()
+            .order_by(InventoryBatch.id)
+        ).all())
+        batches = list(self._session.scalars(
+            select(InventoryBatch).where(InventoryBatch.id.in_(batch_ids)).order_by(InventoryBatch.id).with_for_update()
+        ).all()) if batch_ids else []
+        batches.sort(key=lambda batch: (batch.expire_date, str(batch.id)))
 
         remaining = quantity_min_unit
         allocations: list[BatchAllocation] = []
@@ -68,17 +71,25 @@ class SqlAlchemyInventoryRepository:
         operator_id: UUID,
     ) -> tuple[BatchAllocation, ...]:
         """Consume the batches reserved for a confirmed prescription item."""
-        reservations = self._session.execute(
-            select(PrescriptionReservation, InventoryBatch)
-            .join(InventoryBatch, InventoryBatch.id == PrescriptionReservation.batch_id)
+        reservation_rows = list(self._session.scalars(
+            select(PrescriptionReservation)
             .where(PrescriptionReservation.prescription_item_id == prescription_item_id)
-            .order_by(InventoryBatch.expire_date, InventoryBatch.id)
+            .order_by(PrescriptionReservation.batch_id, PrescriptionReservation.id)
             .with_for_update()
-        ).all()
-        if not reservations:
+        ).all())
+        if not reservation_rows:
             # Prescriptions created before reservation support remain dispensable
             # through the original FEFO path.
             return ()
+        batch_ids = sorted({reservation.batch_id for reservation in reservation_rows}, key=str)
+        batches = {
+            batch.id: batch
+            for batch in self._session.scalars(
+                select(InventoryBatch).where(InventoryBatch.id.in_(batch_ids)).order_by(InventoryBatch.id).with_for_update()
+            ).all()
+        }
+        reservations = [(reservation, batches[reservation.batch_id]) for reservation in reservation_rows]
+        reservations.sort(key=lambda value: (value[1].expire_date, str(value[1].id)))
         remaining = quantity_min_unit
         allocations: list[BatchAllocation] = []
         for reservation, batch in reservations:

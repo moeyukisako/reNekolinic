@@ -27,6 +27,7 @@ export function AppBackground({ className = '' }: AppBackgroundProps) {
   const rotationEnabled = usePreferences((state) => state.backgroundRotationEnabled);
   const rotationInterval = usePreferences((state) => state.backgroundRotationInterval);
   const [rotationIndex, setRotationIndex] = useState(0);
+  const [imageFailed, setImageFailed] = useState(false);
   const validRotationImages = useMemo(() => rotationImages.map(normalizeImageSource).filter(Boolean), [rotationImages]);
 
   useEffect(() => {
@@ -44,8 +45,9 @@ export function AppBackground({ className = '' }: AppBackgroundProps) {
   const image = normalizeImageSource(
     rotationEnabled && validRotationImages.length > 0
       ? validRotationImages[rotationIndex % validRotationImages.length]
-      : backgroundImage || configuredImage || '',
+      : backgroundImage || configuredImage || '/backgrounds/default.png',
   );
+  useEffect(() => setImageFailed(false), [image]);
   const overlayStrength = Math.min(Math.max(backgroundOverlayStrength, 0), 80);
   const imageStyle = {
     filter: `blur(${Math.min(Math.max(backgroundBlur, 0), 48)}px) brightness(${Math.min(Math.max(backgroundBrightness, 40), 160)}%)`,
@@ -53,13 +55,14 @@ export function AppBackground({ className = '' }: AppBackgroundProps) {
   const overlayStyle = {
     opacity: overlayStrength / 100,
   } as CSSProperties;
-  const gradientStyle = image
+  const displayedImage = imageFailed ? '' : image;
+  const gradientStyle = displayedImage
     ? { opacity: 0.06 + (overlayStrength / 80) * 0.32 }
     : undefined;
 
   return (
-    <div className={`app-background ${image ? 'has-image' : ''} ${className}`.trim()} aria-hidden="true">
-      {image ? <img className="app-background-image" src={image} alt="" style={imageStyle} /> : null}
+    <div className={`app-background ${displayedImage ? 'has-image' : ''} ${className}`.trim()} aria-hidden="true">
+      {displayedImage ? <img className="app-background-image" src={displayedImage} alt="" style={imageStyle} onError={() => setImageFailed(true)} /> : null}
       <div className="app-background-gradient" style={gradientStyle} />
       <div className="app-background-overlay" style={overlayStyle} />
     </div>

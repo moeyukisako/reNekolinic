@@ -102,6 +102,11 @@ class ResourceNotFoundError(DomainError):
     http_status = 404
 
 
+class WorkflowTaskConflictError(DomainError):
+    code = "WORKFLOW_TASK_CONFLICT"
+    http_status = 409
+
+
 class ConfigurationError(DomainError):
     code = "SERVICE_CONFIGURATION_ERROR"
     http_status = 503

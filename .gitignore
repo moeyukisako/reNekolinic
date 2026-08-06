@@ -14,7 +14,12 @@ htmlcov/
 *.egg-info/
 build/
 dist/
-
+*.pyc
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
 # Local databases and server logs
 *.db
 *.sqlite

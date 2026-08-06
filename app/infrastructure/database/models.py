@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -38,9 +38,9 @@ class UserPreference(Base):
     theme: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'light'"))
     table_density: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'middle'"))
     page_size: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("20"))
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"), onupdate=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"), onupdate=lambda: datetime.now(timezone.utc))
     __table_args__ = (
-        CheckConstraint("language IN ('zh-CN', 'en-US')", name="user_preference_language_valid"),
+        CheckConstraint("language IN ('zh-CN', 'en-US', 'ja-JP')", name="user_preference_language_valid"),
         CheckConstraint("theme IN ('light', 'dark')", name="user_preference_theme_valid"),
         CheckConstraint("table_density IN ('small', 'middle', 'large')", name="user_preference_density_valid"),
         CheckConstraint("page_size BETWEEN 10 AND 100", name="user_preference_page_size_valid"),
@@ -164,8 +164,23 @@ class InventoryTransaction(Base):
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     __table_args__ = (
         CheckConstraint("quantity_delta_min_unit <> 0", name="inventory_transaction_quantity_nonzero"),
-        CheckConstraint("transaction_type IN ('PURCHASE', 'DISPENSE', 'RETURN', 'ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_type_valid"),
-        CheckConstraint("(transaction_type = 'DISPENSE' AND quantity_delta_min_unit < 0) OR (transaction_type IN ('PURCHASE', 'RETURN') AND quantity_delta_min_unit > 0) OR transaction_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_direction_valid"),
+        CheckConstraint("transaction_type IN ('PURCHASE', 'DISPENSE', 'RETURN', 'SUPPLIER_RETURN', 'ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_type_valid"),
+        CheckConstraint("(transaction_type = 'DISPENSE' AND quantity_delta_min_unit < 0) OR (transaction_type IN ('PURCHASE', 'RETURN') AND quantity_delta_min_unit > 0) OR (transaction_type = 'SUPPLIER_RETURN' AND quantity_delta_min_unit < 0) OR transaction_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_transaction_direction_valid"),
+    )
+
+
+class InventoryAdjustment(MutableRecordMixin, Base):
+    __tablename__ = "inventory_adjustments"
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    adjustment_type: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'ADJUSTMENT'"))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'ACTIVE'"))
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reversed_by_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    reversal_reason: Mapped[str | None] = mapped_column(String(500))
+    __table_args__ = (
+        CheckConstraint("adjustment_type IN ('ADJUSTMENT', 'EXPIRE')", name="inventory_adjustment_type_valid"),
+        CheckConstraint("status IN ('ACTIVE', 'REVERSED')", name="inventory_adjustment_status_valid"),
     )
 
 
@@ -176,6 +191,10 @@ class PurchaseReceipt(MutableRecordMixin, Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'RECEIVED'"))
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False, server_default=text("0"))
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), unique=True)
+    idempotency_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    attachments: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     __table_args__ = (CheckConstraint("status IN ('RECEIVED', 'VOID')", name="purchase_receipt_status_valid"),)
 
 
@@ -196,15 +215,100 @@ class PaymentOrder(MutableRecordMixin, Base):
     prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, unique=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     channel: Mapped[str] = mapped_column(String(30), nullable=False)
+    platform_order_no: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PENDING'"))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    __table_args__ = (CheckConstraint("amount >= 0", name="payment_order_amount_nonnegative"), CheckConstraint("status IN ('PENDING', 'PAID', 'VOID')", name="payment_order_status_valid"))
+    __table_args__ = (
+        CheckConstraint("amount >= 0", name="payment_order_amount_nonnegative"),
+        CheckConstraint("status IN ('PENDING', 'PAID', 'VOID')", name="payment_order_status_valid"),
+        UniqueConstraint("channel", "platform_order_no", name="payment_platform_order_identity"),
+    )
+
+
+class PatientReturn(MutableRecordMixin, Base):
+    __tablename__ = "patient_returns"
+    return_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    patient_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'COMPLETED'"))
+    __table_args__ = (
+        CheckConstraint("amount <= 0", name="patient_return_amount_nonpositive"),
+        CheckConstraint("status IN ('COMPLETED', 'VOID')", name="patient_return_status_valid"),
+    )
+
+
+class PatientReturnItem(Base):
+    __tablename__ = "patient_return_items"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    return_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patient_returns.id", ondelete="RESTRICT"), nullable=False, index=True)
+    prescription_item_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescription_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    drug_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    batch_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="RESTRICT"))
+    quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    action: Mapped[str] = mapped_column(String(20), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    reason: Mapped[str | None] = mapped_column(String(500))
+    __table_args__ = (
+        CheckConstraint("quantity_min_unit > 0", name="patient_return_item_quantity_positive"),
+        CheckConstraint("action IN ('RESTOCK', 'DISPOSE')", name="patient_return_action_valid"),
+    )
+
+
+class PaymentRefundOrder(MutableRecordMixin, Base):
+    __tablename__ = "payment_refund_orders"
+    refund_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    original_payment_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("payment_orders.id", ondelete="RESTRICT"), nullable=False, index=True)
+    patient_return_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patient_returns.id", ondelete="RESTRICT"), unique=True)
+    refund_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    channel: Mapped[str] = mapped_column(String(30), nullable=False)
+    platform_refund_no: Mapped[str | None] = mapped_column(String(100))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PENDING'"))
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    __table_args__ = (
+        CheckConstraint("refund_type IN ('PRE_DISPENSE', 'MEDICATION_RETURN')", name="payment_refund_type_valid"),
+        CheckConstraint("amount < 0", name="payment_refund_amount_negative"),
+        CheckConstraint("status IN ('PENDING', 'COMPLETED', 'VOID')", name="payment_refund_status_valid"),
+        UniqueConstraint("channel", "platform_refund_no", name="payment_refund_platform_identity"),
+    )
+
+
+class SupplierReturn(MutableRecordMixin, Base):
+    __tablename__ = "supplier_returns"
+    return_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    receipt_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("purchase_receipts.id", ondelete="RESTRICT"), nullable=False, index=True)
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    reason: Mapped[str] = mapped_column(String(500), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'COMPLETED'"))
+    __table_args__ = (
+        CheckConstraint("amount <= 0", name="supplier_return_amount_nonpositive"),
+        CheckConstraint("status IN ('COMPLETED', 'VOID')", name="supplier_return_status_valid"),
+    )
+
+
+class SupplierReturnItem(Base):
+    __tablename__ = "supplier_return_items"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    return_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("supplier_returns.id", ondelete="RESTRICT"), nullable=False, index=True)
+    receipt_item_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("purchase_receipt_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    drug_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
+    batch_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False)
+    quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
+    __table_args__ = (CheckConstraint("quantity_min_unit > 0", name="supplier_return_item_quantity_positive"),)
 
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
     id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    event_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("workflow_events.id", ondelete="SET NULL"), index=True)
     table_name: Mapped[str] = mapped_column(String(63), nullable=False)
     record_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False)
     action: Mapped[str] = mapped_column(String(10), nullable=False)
@@ -224,3 +328,55 @@ class IdempotencyKey(Base):
     dispensed_item_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
     __table_args__ = (UniqueConstraint("idempotency_key", name="uq_idempotency_keys_key"),)
+
+
+class WorkflowEvent(Base):
+    """Immutable business event used to derive durable workflow tasks."""
+    __tablename__ = "workflow_events"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
+    aggregate_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    aggregate_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False, index=True)
+    operator_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+
+
+class WorkflowTask(MutableRecordMixin, Base):
+    """Durable operator task generated from a workflow event."""
+    __tablename__ = "workflow_tasks"
+    event_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("workflow_events.id", ondelete="RESTRICT"), nullable=False, index=True)
+    task_type: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    aggregate_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    aggregate_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'OPEN'"), index=True)
+    priority: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    audience_role: Mapped[str] = mapped_column(String(20), nullable=False)
+    assignee_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_note: Mapped[str | None] = mapped_column(String(500))
+    dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('OPEN', 'CLAIMED', 'RESOLVED', 'CANCELLED', 'EXPIRED')", name="workflow_task_status_valid"),
+        CheckConstraint("priority >= 0", name="workflow_task_priority_nonnegative"),
+    )
+
+
+class NotificationOutbox(Base):
+    """Reliable notification record; LISTEN/NOTIFY is only a wake-up signal."""
+    __tablename__ = "notification_outbox"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    event_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("workflow_events.id", ondelete="RESTRICT"), nullable=False, index=True)
+    task_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("workflow_tasks.id", ondelete="RESTRICT"), index=True)
+    channel: Mapped[str] = mapped_column(String(30), nullable=False, server_default=text("'SSE'"))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PENDING'"), index=True)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    attempt_count: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    __table_args__ = (UniqueConstraint("event_id", "channel", name="notification_outbox_event_channel"),)

@@ -81,7 +81,7 @@ class UserPreferencesResponse(BaseModel):
 
 
 class UserPreferencesUpdateRequest(BaseModel):
-    language: str | None = Field(default=None, pattern="^(zh-CN|en-US)$")
+    language: str | None = Field(default=None, pattern="^(zh-CN|en-US|ja-JP)$")
     theme: str | None = Field(default=None, pattern="^(light|dark)$")
     table_density: str | None = Field(default=None, pattern="^(small|middle|large)$")
     page_size: int | None = Field(default=None, ge=10, le=100)

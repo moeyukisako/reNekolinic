@@ -27,7 +27,11 @@ def list_patients(search: str | None = Query(default=None, max_length=100), page
     query = select(Patient).where(Patient.is_deleted.is_(False)).order_by(Patient.created_at.desc(), Patient.id.desc())
     if search:
         pattern = f"%{search}%"
-        query = query.where((Patient.name.ilike(pattern)) | (Patient.phone.ilike(pattern)))
+        try:
+            search_uuid = UUID(search.strip())
+        except ValueError:
+            search_uuid = None
+        query = query.where((Patient.name.ilike(pattern)) | (Patient.phone.ilike(pattern)) | (Patient.id_card.ilike(pattern)) | ((Patient.id == search_uuid) if search_uuid else False))
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     return PageResponse(items=list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()), total=total, page=page, page_size=page_size)
 
