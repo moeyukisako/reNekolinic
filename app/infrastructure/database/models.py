@@ -19,6 +19,7 @@ class User(MutableRecordMixin, Base):
     real_name: Mapped[str] = mapped_column(String(50), nullable=False)
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
+    permission_overrides: Mapped[list[str] | None] = mapped_column(JSONB)
     __table_args__ = (CheckConstraint("role IN ('doc', 'nurse', 'admin')", name="user_role_valid"),)
 
 
@@ -28,6 +29,22 @@ class RefreshToken(Base):
     user_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserPreference(Base):
+    __tablename__ = "user_preferences"
+    user_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    language: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'zh-CN'"))
+    theme: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'light'"))
+    table_density: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'middle'"))
+    page_size: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("20"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"), onupdate=datetime.utcnow)
+    __table_args__ = (
+        CheckConstraint("language IN ('zh-CN', 'en-US')", name="user_preference_language_valid"),
+        CheckConstraint("theme IN ('light', 'dark')", name="user_preference_theme_valid"),
+        CheckConstraint("table_density IN ('small', 'middle', 'large')", name="user_preference_density_valid"),
+        CheckConstraint("page_size BETWEEN 10 AND 100", name="user_preference_page_size_valid"),
+    )
 
 
 class Patient(MutableRecordMixin, Base):
@@ -67,9 +84,11 @@ class Drug(MutableRecordMixin, Base):
     min_unit: Mapped[str] = mapped_column(String(20), nullable=False)
     package_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     specification: Mapped[str] = mapped_column(String(100), nullable=False)
+    retail_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
     __table_args__ = (
         CheckConstraint("package_size > 0", name="drug_package_size_positive"),
+        CheckConstraint("retail_price >= 0", name="drug_retail_price_nonnegative"),
         UniqueConstraint("generic_name", "manufacturer_name", "dosage_form", "specification", "package_unit", "min_unit", "package_size", name="drug_sku_identity"),
     )
 
@@ -80,13 +99,14 @@ class InventoryBatch(MutableRecordMixin, Base):
     batch_number: Mapped[str] = mapped_column(String(50), nullable=False)
     expire_date: Mapped[date] = mapped_column(Date, nullable=False)
     available_quantity_min: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    reserved_quantity_min: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
     purchase_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
-    retail_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     __table_args__ = (
         UniqueConstraint("drug_id", "batch_number", "expire_date", name="batch_identity"),
         CheckConstraint("available_quantity_min >= 0", name="batch_available_quantity_nonnegative"),
+        CheckConstraint("reserved_quantity_min >= 0", name="batch_reserved_quantity_nonnegative"),
+        CheckConstraint("reserved_quantity_min <= available_quantity_min", name="batch_reserved_quantity_available"),
         CheckConstraint("purchase_price >= 0", name="batch_purchase_price_nonnegative"),
-        CheckConstraint("retail_price >= 0", name="batch_retail_price_nonnegative"),
         Index("ix_inventory_batches_fefo", "drug_id", "expire_date"),
     )
 
@@ -115,6 +135,20 @@ class PrescriptionItem(MutableRecordMixin, Base):
     snapshot_specification: Mapped[str] = mapped_column(String(100), nullable=False)
     usage: Mapped[str | None] = mapped_column(String(255))
     __table_args__ = (CheckConstraint("quantity_min_unit > 0", name="prescription_item_quantity_positive"), CheckConstraint("snapshot_unit_price >= 0", name="prescription_item_price_nonnegative"))
+
+
+class PrescriptionReservation(Base):
+    __tablename__ = "prescription_reservations"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    prescription_item_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescription_items.id", ondelete="RESTRICT"), nullable=False, index=True)
+    batch_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("inventory_batches.id", ondelete="RESTRICT"), nullable=False, index=True)
+    quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    __table_args__ = (
+        UniqueConstraint("prescription_item_id", "batch_id", name="prescription_reservation_item_batch"),
+        CheckConstraint("quantity_min_unit > 0", name="prescription_reservation_quantity_positive"),
+    )
 
 
 class InventoryTransaction(Base):
@@ -162,10 +196,10 @@ class PaymentOrder(MutableRecordMixin, Base):
     prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, unique=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     channel: Mapped[str] = mapped_column(String(30), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PAID'"))
-    paid_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PENDING'"))
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    __table_args__ = (CheckConstraint("amount >= 0", name="payment_order_amount_nonnegative"), CheckConstraint("status IN ('PAID', 'VOID')", name="payment_order_status_valid"))
+    __table_args__ = (CheckConstraint("amount >= 0", name="payment_order_amount_nonnegative"), CheckConstraint("status IN ('PENDING', 'PAID', 'VOID')", name="payment_order_status_valid"))
 
 
 class AuditLog(Base):

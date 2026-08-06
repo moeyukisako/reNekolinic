@@ -1,0 +1,44 @@
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { App, Button, Descriptions, Input, List, Tooltip, Typography } from 'antd';
+import { CheckCircle2, CircleAlert, Copy, CreditCard, Search, XCircle } from 'lucide-react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { api } from '../../api';
+import { formatDate, formatMoney, shortId } from '../../shared/format';
+import { ListToolbar } from '../../shared/components/ListToolbar';
+import { StatusTag } from '../../shared/components/PageIntro';
+import { useNotifications } from '../../stores';
+import { EmptyText as Empty } from '../../shared/components/EmptyText';
+import { copyText } from '../../shared/clipboard';
+
+export function PaymentsPage() {
+  const { t } = useTranslation();
+  const { paymentId } = useParams();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const notify = useNotifications((state) => state.push);
+  const { message } = App.useApp();
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('date_desc');
+  const [group, setGroup] = useState('status');
+  const statusFilter = searchParams.get('status')?.toUpperCase();
+  const list = useQuery({ queryKey: ['payments', statusFilter], queryFn: async () => (await api.get('/payments', { params: { page_size: 100, ...(statusFilter ? { status: statusFilter } : {}) } })).data });
+  const confirm = useMutation({ mutationFn: async (id: string) => (await api.post(`/payments/${id}/confirm`)).data, onSuccess: () => { notify({ title: t('payments.confirmed'), message: t('payments.confirmedDetail'), level: 'success' }); void client.invalidateQueries({ queryKey: ['payments'] }); void client.invalidateQueries({ queryKey: ['prescriptions'] }); }, onError: () => notify({ title: t('payments.confirmFailed'), message: t('payments.confirmFailedDetail'), level: 'error' }) });
+  const statusIcon = (status: string) => status === 'PAID' ? <CheckCircle2 className="status-icon success" size={16} /> : status === 'VOID' ? <XCircle className="status-icon error" size={16} /> : <CircleAlert className="status-icon warning" size={16} />;
+  const items = useMemo(() => { const source = [...(list.data?.items || [])].filter((item: any) => `${item.order_no} ${item.channel} ${item.prescription_id}`.toLowerCase().includes(search.toLowerCase())); return source.sort((a: any, b: any) => sort === 'amount_desc' ? Number(b.amount) - Number(a.amount) : sort === 'date_asc' ? String(a.created_at || '').localeCompare(String(b.created_at || '')) : String(b.created_at || '').localeCompare(String(a.created_at || ''))); }, [list.data, search, sort]);
+  const groups = useMemo(() => { if (group === 'none') return [{ key: 'all', label: '', items }]; const map = new Map<string, any[]>(); items.forEach((item: any) => map.set(item.status, [...(map.get(item.status) || []), item])); return Array.from(map.entries()).map(([key, grouped]) => ({ key, label: t(`status.${key}`, { defaultValue: key }), items: grouped })); }, [group, items, t]);
+  const selected = list.data?.items?.find((item: any) => item.id === paymentId);
+  const channelLabel = (channel?: string) => channel ? t(`prescriptions.${channel.toLowerCase()}`, { defaultValue: channel }) : t('common.none');
+  const copyPrescriptionId = async () => {
+    if (!selected?.prescription_id) return;
+    try {
+      await copyText(selected.prescription_id);
+      message.success(t('common.copied'));
+    } catch {
+      message.error(t('common.copyFailed'));
+    }
+  };
+  return <div className={`split-workspace ${paymentId ? '' : 'selection-empty'}`}><aside className="split-list"><div className="split-list-header"><div><Typography.Title level={4}>{t('payments.title')}</Typography.Title><Typography.Text type="secondary">{t('payments.count', { count: list.data?.total || 0 })}</Typography.Text></div></div><div className="list-search-row"><Input allowClear prefix={<Search size={16} />} placeholder={t('payments.search')} value={search} onChange={(event) => setSearch(event.target.value)} /><ListToolbar sortValue={sort} sortOptions={[{ value: 'date_desc', label: t('payments.sortNewest') }, { value: 'date_asc', label: t('payments.sortOldest') }, { value: 'amount_desc', label: t('payments.sortAmount') }]} onSortChange={setSort} groupValue={group} groupOptions={[{ value: 'status', label: t('payments.groupStatus') }, { value: 'none', label: t('payments.groupNone') }]} onGroupChange={setGroup} /></div><div className="split-list-scroll">{groups.map((section) => <section className="list-group" key={section.key}>{section.label ? <Typography.Text className="list-group-title" type="secondary">{section.label} · {section.items.length}</Typography.Text> : null}<List dataSource={section.items} renderItem={(item: any) => <List.Item className={paymentId === item.id ? 'selected' : ''} onClick={() => navigate(`/payments/${item.id}`)}><List.Item.Meta avatar={<span className="list-avatar">{statusIcon(item.status)}</span>} title={<span>{item.order_no} {statusIcon(item.status)}</span>} description={`${formatMoney(item.amount)} · ${formatDate(item.paid_at || item.created_at)}`} /></List.Item>} /></section>)}</div></aside>{paymentId ? <section className="split-detail">{!selected ? <Empty description={t('common.noData')} /> : <><div className="detail-header"><div><Typography.Title level={2}>{selected.order_no}</Typography.Title><Typography.Text type="secondary">{t('payments.paymentId', { id: selected.id })}</Typography.Text></div><div className="detail-actions"><StatusTag value={selected.status} />{selected.status === 'PENDING' ? <Button type="primary" icon={<CreditCard size={16} />} disabled={confirm.isPending} onClick={() => confirm.mutate(selected.id)}>{t('payments.confirm')}</Button> : null}</div></div><Descriptions className="detail-summary" column={{ xs: 1, md: 2 }}><Descriptions.Item label={t('payments.prescription')}><span className="copyable-id"><span>{selected.prescription_id}</span><Tooltip title={t('common.copy')}><Button type="text" size="small" icon={<Copy size={14} />} aria-label={t('common.copy')} onClick={copyPrescriptionId} /></Tooltip></span></Descriptions.Item><Descriptions.Item label={t('common.amount')}>{formatMoney(selected.amount)}</Descriptions.Item><Descriptions.Item label={t('payments.channel')}>{channelLabel(selected.channel)}</Descriptions.Item><Descriptions.Item label={t('payments.confirmedAt')}>{formatDate(selected.paid_at)}</Descriptions.Item><Descriptions.Item label={t('common.operator')}>{selected.operator_name || shortId(selected.operator_id)}</Descriptions.Item></Descriptions></>}</section> : null}</div>;
+}

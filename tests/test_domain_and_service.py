@@ -174,11 +174,11 @@ def test_postgres_dispense_out_of_stock_rolls_back_all_mutations(postgres_databa
         session.flush()
         drug = Drug(
             generic_name=f"Rollback drug {uuid4().hex}", manufacturer_name="Test", dosage_form="tablet",
-            package_unit="box", min_unit="tablet", package_size=10, specification="10mg",
+            package_unit="box", min_unit="tablet", package_size=10, specification="10mg", retail_price=2,
         )
         session.add(drug)
         session.flush()
-        batch = InventoryBatch(drug_id=drug.id, batch_number="R", expire_date=date.today() + timedelta(days=30), available_quantity_min=2, purchase_price=1, retail_price=2)
+        batch = InventoryBatch(drug_id=drug.id, batch_number="R", expire_date=date.today() + timedelta(days=30), available_quantity_min=2, purchase_price=1)
         session.add(batch)
         session.commit()
         batch_id = batch.id
@@ -216,12 +216,12 @@ def test_postgres_fefo_allocates_earliest_expiry_first(postgres_database_url):
         session.flush()
         drug = Drug(
             generic_name=f"FEFO test {uuid4().hex}", manufacturer_name="Test", dosage_form="tablet",
-            package_unit="box", min_unit="tablet", package_size=10, specification="10mg",
+            package_unit="box", min_unit="tablet", package_size=10, specification="10mg", retail_price=2,
         )
         session.add(drug)
         session.flush()
-        first = InventoryBatch(drug_id=drug.id, batch_number="A", expire_date=date.today() + timedelta(days=5), available_quantity_min=3, purchase_price=1, retail_price=2)
-        second = InventoryBatch(drug_id=drug.id, batch_number="B", expire_date=date.today() + timedelta(days=20), available_quantity_min=5, purchase_price=1, retail_price=2)
+        first = InventoryBatch(drug_id=drug.id, batch_number="A", expire_date=date.today() + timedelta(days=5), available_quantity_min=3, purchase_price=1)
+        second = InventoryBatch(drug_id=drug.id, batch_number="B", expire_date=date.today() + timedelta(days=20), available_quantity_min=5, purchase_price=1)
         session.add_all([first, second])
         session.flush()
         source_id = uuid4()

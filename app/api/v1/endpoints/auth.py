@@ -6,17 +6,44 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_database_session
-from app.api.schemas.auth_schemas import ChangePasswordRequest, LoginRequest, RefreshRequest, TokenResponse, UserResponse
+from app.api.schemas.auth_schemas import ChangePasswordRequest, LoginRequest, RefreshRequest, TokenResponse, UserPreferencesResponse, UserPreferencesUpdateRequest, UserResponse
 from app.application.auth import create_access_token, create_refresh_token, decode_token, hash_password, verify_password
 from app.domain.exceptions import AuthenticationRequiredError
-from app.infrastructure.database.models import RefreshToken, User
+from app.infrastructure.database.models import RefreshToken, User, UserPreference
+from app.domain.access import effective_permissions
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 @router.get("/me", response_model=UserResponse)
-def me(user=Depends(get_current_user)) -> User:
-    return user
+def me(user=Depends(get_current_user)) -> UserResponse:
+    response = UserResponse.model_validate(user)
+    response.permissions = sorted(effective_permissions(user.role, user.permission_overrides))
+    return response
+
+
+@router.get("/preferences", response_model=UserPreferencesResponse)
+def get_preferences(session: Session = Depends(get_database_session), user=Depends(get_current_user)) -> UserPreference:
+    preferences = session.get(UserPreference, user.id)
+    if preferences is None:
+        preferences = UserPreference(user_id=user.id)
+        session.add(preferences)
+        session.commit()
+        session.refresh(preferences)
+    return preferences
+
+
+@router.patch("/preferences", response_model=UserPreferencesResponse)
+def update_preferences(payload: UserPreferencesUpdateRequest, session: Session = Depends(get_database_session), user=Depends(get_current_user)) -> UserPreference:
+    preferences = session.get(UserPreference, user.id)
+    if preferences is None:
+        preferences = UserPreference(user_id=user.id)
+        session.add(preferences)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(preferences, field, value)
+    session.commit()
+    session.refresh(preferences)
+    return preferences
 
 
 @router.post("/change-password", status_code=204)

@@ -13,8 +13,20 @@ class AuditLogResponse(BaseModel):
     before_data: dict[str, Any] | None
     after_data: dict[str, Any] | None
     operator_id: UUID
+    operator_name: str | None = None
     request_id: str | None
     created_at: datetime
+
+
+class AuditOperatorOption(BaseModel):
+    id: UUID
+    name: str
+
+
+class AuditLogFiltersResponse(BaseModel):
+    tables: list[str]
+    actions: list[str]
+    operators: list[AuditOperatorOption]
 
 
 class InventoryOverviewItem(BaseModel):
@@ -25,5 +37,7 @@ class InventoryOverviewItem(BaseModel):
     batch_number: str
     expire_date: date
     available_quantity_min: int
+    reserved_quantity_min: int
+    sellable_quantity_min: int
     purchase_price: Decimal
     retail_price: Decimal

@@ -61,7 +61,7 @@ def get_current_user(
 def require_permission(permission: str):
     """Create a FastAPI dependency enforcing one explicit permission point."""
     def dependency(user: User = Depends(get_current_user)) -> User:
-        if not has_permission(user.role, permission):
+        if not has_permission(user.role, permission, user.permission_overrides):
             raise PermissionDeniedError(f"Permission '{permission}' is required for this operation.")
         return user
     return dependency

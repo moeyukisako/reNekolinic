@@ -19,3 +19,13 @@ class InventoryRepository(Protocol):
         operator_id: UUID,
     ) -> tuple[BatchAllocation, ...]:
         """Lock FEFO batches, deduct their balances, and record dispense transactions."""
+
+    def dispense_reserved(
+        self,
+        *,
+        prescription_item_id: UUID,
+        quantity_min_unit: int,
+        source_id: UUID,
+        operator_id: UUID,
+    ) -> tuple[BatchAllocation, ...]:
+        """Consume the batches reserved for a confirmed prescription item."""

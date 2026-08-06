@@ -20,8 +20,10 @@ class PaymentResponse(BaseModel):
     amount: Decimal
     channel: str
     status: str
-    paid_at: datetime
+    paid_at: datetime | None
     operator_id: UUID
+    operator_name: str | None = None
+    created_at: datetime
 
 
 class PrescriptionCancellationRequest(BaseModel):

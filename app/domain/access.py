@@ -25,6 +25,8 @@ PERM_MEDICAL_RECORD_CREATE = "medical_record:create"
 PERM_PRESCRIPTION_READ = "prescription:read"
 PERM_INVENTORY_READ = "inventory:read"
 PERM_DRUG_PRICE_UPDATE = "drug:price_update"
+PERM_AUDIT_READ = "audit:read"  # Read immutable audit history
+PERM_USER_MANAGE = "user:manage"  # Create, activate, and authorize users
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
@@ -80,6 +82,8 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_PRESCRIPTION_READ,
             PERM_INVENTORY_READ,
             PERM_DRUG_PRICE_UPDATE,
+            PERM_AUDIT_READ,
+            PERM_USER_MANAGE,
         }
     ),
 }
@@ -103,14 +107,43 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_PRESCRIPTION_READ: "Read prescriptions within the permitted data scope.",
     PERM_INVENTORY_READ: "Read drugs, batches, inventory balances, and transactions.",
     PERM_DRUG_PRICE_UPDATE: "Update one drug's retail price across all batches.",
+    PERM_AUDIT_READ: "Read and filter immutable audit history.",
+    PERM_USER_MANAGE: "Create users and manage their status and permissions.",
 }
 
 
-def has_permission(role: str | Role, permission: str) -> bool:
+ALL_PERMISSIONS = frozenset(PERMISSION_DESCRIPTIONS)
+
+# These permissions protect administrative control planes. They are never
+# granted through a non-admin user's mutable override.
+ADMIN_ONLY_PERMISSIONS = frozenset(
+    {PERM_SYSTEM_CONFIG, PERM_AUDIT_READ, PERM_USER_MANAGE}
+)
+ASSIGNABLE_PERMISSIONS = ALL_PERMISSIONS - ADMIN_ONLY_PERMISSIONS
+
+
+def effective_permissions(
+    role: str | Role,
+    permission_overrides: list[str] | None = None,
+) -> frozenset[str]:
     try:
-        return permission in ROLE_PERMISSIONS[Role(role)]
+        normalized_role = Role(role)
     except (ValueError, KeyError):
-        return False
+        return frozenset()
+
+    if normalized_role is Role.ADMIN:
+        return ROLE_PERMISSIONS[Role.ADMIN]
+    if permission_overrides is None:
+        return ROLE_PERMISSIONS[normalized_role]
+    return frozenset(permission_overrides) & ASSIGNABLE_PERMISSIONS
+
+
+def has_permission(
+    role: str | Role,
+    permission: str,
+    permission_overrides: list[str] | None = None,
+) -> bool:
+    return permission in effective_permissions(role, permission_overrides)
 
 
 DISPENSE_ROLES = frozenset({Role.NURSE.value, Role.ADMIN.value})

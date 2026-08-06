@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import datetime
 from pydantic import BaseModel, Field
 from uuid import UUID
 
@@ -35,6 +36,9 @@ class PrescriptionResponse(BaseModel):
     total_amount: Decimal
     usage_summary: str | None
     cancellation_reason: str | None
+    created_at: datetime
+    patient_name: str | None = None
+    doctor_name: str | None = None
 
 
 class PrescriptionItemResponse(BaseModel):

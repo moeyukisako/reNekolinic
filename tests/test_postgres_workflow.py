@@ -24,7 +24,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
     the test completes:
     - the active patient owns one medical record and one dispensed prescription;
     - the merged duplicate is soft-deleted and points at the active patient;
-    - the batch has purchase + dispense + adjustment inventory transactions;
+    - the received batch has purchase + dispense + adjustment inventory transactions;
     - the payment and purchase receipt are paid/received;
     - audit_logs contains API changes with operator IDs (the bootstrap admin insert
       is direct SQL and therefore has no audit context).
@@ -149,6 +149,13 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             },
         ).json()
         drug_id = drug["id"]
+        request(
+            "PATCH",
+            f"/api/v1/inventory/drugs/{drug_id}/retail-price",
+            admin_token,
+            200,
+            json={"retail_price": "2.00"},
+        )
         batch = request(
             "POST",
             f"/api/v1/inventory/drugs/{drug_id}/batches",
@@ -158,7 +165,6 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
                 "batch_number": f"WF-{suffix}",
                 "expire_date": "2035-01-01",
                 "purchase_price": "1.00",
-                "retail_price": "2.00",
             },
         ).json()
         batch_id = batch["id"]
@@ -193,10 +199,19 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             json={
                 "receipt_no": f"WF-RECEIPT-{suffix}",
                 "supplier_name": "Workflow Supplier",
-                "items": [{"drug_id": drug_id, "batch_id": batch_id, "quantity_min_unit": 20, "unit_price": "1.00"}],
+                "items": [{
+                    "drug_id": drug_id,
+                    "new_batch": {
+                        "batch_number": f"WF-RECEIVED-{suffix}",
+                        "expire_date": "2035-06-01",
+                    },
+                    "quantity_min_unit": 20,
+                    "unit_price": "1.00",
+                }],
             },
         ).json()
         purchase_id = purchase["receipt_id"]
+        batch_id = purchase["items"][0]["batch_id"]
         purchase_read = request(
             "GET",
             f"/api/v1/purchase-receipts/{purchase_id}",
@@ -231,13 +246,23 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         )
         confirmed = request("POST", f"/api/v1/prescriptions/{prescription_id}/confirm", doc_token, 200).json()
         amount = str(Decimal(str(confirmed["total_amount"])))
-        request(
+        reserved_after_confirm = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()
+        assert next(item for item in reserved_after_confirm["items"] if item["id"] == batch_id)["reserved_quantity_min"] == 6
+        payment = request(
             "POST",
             f"/api/v1/prescriptions/{prescription_id}/payments",
             nurse_token,
             201,
             json={"order_no": f"WF-PAY-{suffix}", "amount": amount, "channel": "cash"},
-        )
+        ).json()
+        payment_read = request(
+            "GET",
+            f"/api/v1/prescriptions/{prescription_id}/payments",
+            doc_token,
+            200,
+        ).json()
+        assert payment_read["status"] == "PENDING"
+        request("POST", f"/api/v1/payments/{payment['id']}/confirm", nurse_token, 200)
         payment_read = request(
             "GET",
             f"/api/v1/prescriptions/{prescription_id}/payments",
@@ -253,6 +278,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             headers={"Idempotency-Key": f"WF-DISPENSE-{suffix}"},
         )
         assert dispense.json()["status"] == "DISPENSED"
+        released_after_dispense = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()
+        assert next(item for item in released_after_dispense["items"] if item["id"] == batch_id)["reserved_quantity_min"] == 0
 
         concurrent_rx = request(
             "POST",
@@ -279,7 +306,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             doc_token,
             200,
         ).json()
-        request(
+        concurrent_payment = request(
             "POST",
             f"/api/v1/prescriptions/{concurrent_rx_id}/payments",
             nurse_token,
@@ -289,7 +316,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
                 "amount": str(Decimal(str(concurrent_confirmed["total_amount"]))),
                 "channel": "cash",
             },
-        )
+        ).json()
+        request("POST", f"/api/v1/payments/{concurrent_payment['id']}/confirm", nurse_token, 200)
 
         def concurrent_dispense(key: str) -> int:
             with TestClient(app) as concurrent_client:
@@ -346,6 +374,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
                 "items": [{"drug_id": drug_id, "quantity_min_unit": 1}],
             },
         ).json()
+        request("POST", f"/api/v1/prescriptions/{duplicate_rx['id']}/confirm", doc_token, 200)
         request(
             "POST",
             f"/api/v1/prescriptions/{duplicate_rx['id']}/cancel",

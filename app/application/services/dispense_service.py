@@ -72,12 +72,29 @@ class DispensePrescriptionService:
         for item in prescription.items:
             if item.quantity_min_unit <= 0:
                 raise InvalidDispenseQuantityError(f"Prescription item {item.id} has an invalid quantity.")
-            self._inventory.dispense_fefo(
-                drug_id=item.drug_id,
-                quantity_min_unit=item.quantity_min_unit,
-                source_id=item.id,
-                operator_id=operator_id,
-            )
+            reserved_dispense = getattr(self._inventory, "dispense_reserved", None)
+            if reserved_dispense is not None:
+                allocations = reserved_dispense(
+                    prescription_item_id=item.id,
+                    quantity_min_unit=item.quantity_min_unit,
+                    source_id=item.id,
+                    operator_id=operator_id,
+                )
+                if not allocations:
+                    self._inventory.dispense_fefo(
+                        drug_id=item.drug_id,
+                        quantity_min_unit=item.quantity_min_unit,
+                        source_id=item.id,
+                        operator_id=operator_id,
+                    )
+            else:
+                reserved_dispense = self._inventory.dispense_fefo
+                reserved_dispense(
+                    drug_id=item.drug_id,
+                    quantity_min_unit=item.quantity_min_unit,
+                    source_id=item.id,
+                    operator_id=operator_id,
+                )
         self._prescriptions.mark_dispensed(prescription.id)
         result = DispenseResult(prescription_id=prescription_id, dispensed_item_count=len(prescription.items))
         if idempotency_key:

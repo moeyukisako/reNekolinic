@@ -1,13 +1,16 @@
 import logging
 import time
 from uuid import UUID
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.staticfiles import StaticFiles
 
 from app.api.v1.endpoints.prescriptions import router as prescriptions_router
 from app.api.v1.endpoints.auth import router as auth_router
@@ -17,6 +20,7 @@ from app.api.v1.endpoints.purchases import router as purchases_router
 from app.api.v1.endpoints.users import router as users_router
 from app.api.v1.endpoints.inventory import router as inventory_router
 from app.api.v1.endpoints.operations import router as operations_router
+from app.api.v1.endpoints.backgrounds import router as backgrounds_router
 from app.api.errors import domain_error_handler, unhandled_error_handler, validation_error_handler
 from app.domain.exceptions import DomainError
 from app.shared.ids import uuid7
@@ -25,6 +29,16 @@ from app.infrastructure.database.session import get_engine
 
 logger = logging.getLogger(__name__)
 configure_logging()
+
+
+class SPAStaticFiles(StaticFiles):
+    """Serve the built SPA and fall back to index.html for client-side routes."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        if response.status_code == 404 and not path.startswith(("api/", "health")):
+            return FileResponse(self.directory / "index.html")
+        return response
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
@@ -44,6 +58,13 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
 
 
 app = FastAPI(title="Nekolinic API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.add_middleware(RequestContextMiddleware)
 app.add_exception_handler(DomainError, domain_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
@@ -57,6 +78,7 @@ app.include_router(purchases_router, prefix="/api/v1")
 app.include_router(users_router, prefix="/api/v1")
 app.include_router(inventory_router, prefix="/api/v1")
 app.include_router(operations_router, prefix="/api/v1")
+app.include_router(backgrounds_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["system"])
@@ -75,3 +97,13 @@ def database_health_check() -> dict[str, str]:
         return JSONResponse(status_code=503, content={"status": "error", "database": "unavailable"})
     logger.info("database health check succeeded", extra={"event_type": "health"})
     return {"status": "ok", "database": "ok"}
+
+
+# In production, `npm run build` creates frontend/dist and FastAPI can serve it.
+# During development Vite remains the preferred server and proxies /api here.
+frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+background_public = Path(__file__).resolve().parents[1] / "frontend" / "public" / "backgrounds"
+background_public.mkdir(parents=True, exist_ok=True)
+app.mount("/backgrounds", StaticFiles(directory=background_public), name="backgrounds")
+if frontend_dist.is_dir():
+    app.mount("/", SPAStaticFiles(directory=frontend_dist, html=True), name="frontend")

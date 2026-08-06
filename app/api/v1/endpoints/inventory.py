@@ -70,15 +70,12 @@ def update_drug_retail_price(
     session: Session = Depends(get_database_session),
     _operator=Depends(require_permission(PERM_DRUG_PRICE_UPDATE)),
 ) -> dict:
-    if session.get(Drug, drug_id) is None:
+    drug = session.scalar(select(Drug).where(Drug.id == drug_id).with_for_update())
+    if drug is None:
         raise ResourceNotFoundError("Drug does not exist.")
-    batches = session.scalars(
-        select(InventoryBatch).where(InventoryBatch.drug_id == drug_id).order_by(InventoryBatch.id).with_for_update()
-    ).all()
-    for batch in batches:
-        batch.retail_price = payload.retail_price
+    drug.retail_price = payload.retail_price
     session.commit()
-    return {"drug_id": drug_id, "retail_price": payload.retail_price, "updated_batch_count": len(batches)}
+    return {"drug_id": drug_id, "retail_price": payload.retail_price}
 
 
 @router.get("/transactions", response_model=PageResponse[InventoryTransactionResponse])
@@ -100,7 +97,7 @@ def inventory_overview(drug_id: UUID | None = None, expiring_before: date | None
     ordered = query.order_by(InventoryBatch.expire_date, Drug.generic_name)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = session.execute(ordered.offset((page - 1) * page_size).limit(page_size)).all()
-    items = [{"drug_id": drug.id, "generic_name": drug.generic_name, "product_name": drug.product_name, "batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "available_quantity_min": batch.available_quantity_min, "purchase_price": batch.purchase_price, "retail_price": batch.retail_price} for drug, batch in rows]
+    items = [{"drug_id": drug.id, "generic_name": drug.generic_name, "product_name": drug.product_name, "batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "available_quantity_min": batch.available_quantity_min, "reserved_quantity_min": batch.reserved_quantity_min, "sellable_quantity_min": batch.available_quantity_min - batch.reserved_quantity_min, "purchase_price": batch.purchase_price, "retail_price": drug.retail_price} for drug, batch in rows]
     return PageResponse(items=items, total=total, page=page, page_size=page_size)
 
 
@@ -118,8 +115,8 @@ def adjust_inventory(request: Request, payload: InventoryAdjustmentRequest, sess
         batch = session.scalar(select(InventoryBatch).where(InventoryBatch.id == item.batch_id).with_for_update())
         if batch is None:
             raise ResourceNotFoundError("Inventory batch does not exist.")
-        if batch.available_quantity_min + item.quantity_delta_min_unit < 0:
-            raise InvalidRequestError("Adjustment cannot make inventory negative.")
+        if batch.available_quantity_min + item.quantity_delta_min_unit < batch.reserved_quantity_min:
+            raise InvalidRequestError("Adjustment cannot reduce inventory below reserved quantities.")
         batch.available_quantity_min += item.quantity_delta_min_unit
         session.add(InventoryTransaction(batch_id=batch.id, transaction_type="ADJUSTMENT", quantity_delta_min_unit=item.quantity_delta_min_unit, source_type="INVENTORY_ADJUSTMENT", source_id=source_id, operator_id=operator.id, reason=payload.reason))
     session.commit()

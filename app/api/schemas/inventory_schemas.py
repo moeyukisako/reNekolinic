@@ -18,6 +18,7 @@ class DrugCreateRequest(BaseModel):
     min_unit: str = Field(min_length=1, max_length=20)
     package_size: int = Field(gt=0)
     specification: str = Field(min_length=1, max_length=100)
+    retail_price: Decimal = Field(default=Decimal("0"), ge=0)
 
 
 class DrugResponse(DrugCreateRequest):
@@ -30,7 +31,6 @@ class InventoryBatchCreateRequest(BaseModel):
     batch_number: str = Field(min_length=1, max_length=50)
     expire_date: date
     purchase_price: Decimal = Field(ge=0)
-    retail_price: Decimal = Field(ge=0)
 
 
 class InventoryBatchResponse(InventoryBatchCreateRequest):
@@ -38,6 +38,7 @@ class InventoryBatchResponse(InventoryBatchCreateRequest):
     id: UUID
     drug_id: UUID
     available_quantity_min: int
+    reserved_quantity_min: int
 
 
 class DrugRetailPriceUpdateRequest(BaseModel):

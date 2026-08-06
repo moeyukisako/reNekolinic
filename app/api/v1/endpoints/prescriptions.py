@@ -15,15 +15,17 @@ from app.infrastructure.repositories.sqla_prescription_repo import SqlAlchemyPre
 from app.domain.prescriptions import PrescriptionStatus, assert_cancellation_reason
 from app.domain.access import PERM_DRUG_DISPENSE, PERM_PRESCRIPTION_CANCEL, PERM_PRESCRIPTION_CREATE, PERM_PRESCRIPTION_READ
 from app.domain.exceptions import InvalidRequestError, InvalidStateTransitionError, OutOfStockError, PatientNotFoundError, ResourceNotFoundError
-from app.infrastructure.database.models import InventoryBatch
-from app.infrastructure.database.models import Drug, Patient, Prescription, PrescriptionItem
+from app.infrastructure.database.models import InventoryBatch, PaymentOrder, PrescriptionReservation
+from app.infrastructure.database.models import Drug, Patient, Prescription, PrescriptionItem, User
 
 router = APIRouter(prefix="/prescriptions", tags=["prescriptions"])
 
 
 def _prescription_detail(session: Session, prescription: Prescription) -> PrescriptionDetailResponse:
     items = list(session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id).order_by(PrescriptionItem.id)).all())
-    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "items": items})
+    patient_name = session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id))
+    doctor_name = session.scalar(select(User.real_name).where(User.id == prescription.doctor_id))
+    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "patient_name": patient_name, "doctor_name": doctor_name, "items": items})
 
 
 def _prescription_details(session: Session, prescriptions: list[Prescription]) -> list[PrescriptionDetailResponse]:
@@ -42,6 +44,8 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
         PrescriptionDetailResponse.model_validate(
             {
                 **PrescriptionResponse.model_validate(prescription).model_dump(),
+                "patient_name": session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id)),
+                "doctor_name": session.scalar(select(User.real_name).where(User.id == prescription.doctor_id)),
                 "items": items_by_prescription[prescription.id],
             }
         )
@@ -52,14 +56,65 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
 def _assert_drug_stock(session: Session, quantities: dict[UUID, int]) -> None:
     for drug_id, quantity in quantities.items():
         available = session.scalar(
-            select(func.coalesce(func.sum(InventoryBatch.available_quantity_min), 0)).where(
+            select(func.coalesce(func.sum(InventoryBatch.available_quantity_min - InventoryBatch.reserved_quantity_min), 0)).where(
                 InventoryBatch.drug_id == drug_id,
-                InventoryBatch.available_quantity_min > 0,
+                (InventoryBatch.available_quantity_min - InventoryBatch.reserved_quantity_min) > 0,
                 InventoryBatch.expire_date >= func.current_date(),
             )
         ) or 0
         if available < quantity:
             raise OutOfStockError(f"Drug {drug_id} lacks {quantity - available} minimum units for prescription.")
+
+
+def _reserve_inventory(session: Session, prescription: Prescription, items: list[PrescriptionItem]) -> None:
+    if not items:
+        raise InvalidRequestError("A prescription must contain at least one item.")
+    drug_ids = sorted({item.drug_id for item in items}, key=str)
+    batches = session.scalars(
+        select(InventoryBatch)
+        .where(InventoryBatch.drug_id.in_(drug_ids), InventoryBatch.expire_date >= func.current_date())
+        .order_by(InventoryBatch.drug_id, InventoryBatch.expire_date, InventoryBatch.id)
+        .with_for_update()
+    ).all()
+    batches_by_drug: dict[UUID, list[InventoryBatch]] = {drug_id: [] for drug_id in drug_ids}
+    for batch in batches:
+        batches_by_drug[batch.drug_id].append(batch)
+    for item in items:
+        remaining = item.quantity_min_unit
+        for batch in batches_by_drug[item.drug_id]:
+            allocatable = max(batch.available_quantity_min - batch.reserved_quantity_min, 0)
+            allocated = min(allocatable, remaining)
+            if allocated <= 0:
+                continue
+            batch.reserved_quantity_min += allocated
+            session.add(PrescriptionReservation(prescription_id=prescription.id, prescription_item_id=item.id, batch_id=batch.id, quantity_min_unit=allocated))
+            remaining -= allocated
+            if remaining == 0:
+                break
+        if remaining:
+            raise OutOfStockError(f"Drug {item.drug_id} lacks {remaining} minimum units for prescription confirmation.")
+
+
+def _release_inventory_reservation(session: Session, prescription_id: UUID) -> None:
+    reservations = session.scalars(
+        select(PrescriptionReservation)
+        .where(PrescriptionReservation.prescription_id == prescription_id)
+        .order_by(PrescriptionReservation.batch_id, PrescriptionReservation.id)
+        .with_for_update()
+    ).all()
+    if not reservations:
+        return
+    batch_ids = sorted({reservation.batch_id for reservation in reservations}, key=str)
+    batches = {
+        batch.id: batch
+        for batch in session.scalars(select(InventoryBatch).where(InventoryBatch.id.in_(batch_ids)).order_by(InventoryBatch.id).with_for_update()).all()
+    }
+    for reservation in reservations:
+        batch = batches.get(reservation.batch_id)
+        if batch is None or batch.reserved_quantity_min < reservation.quantity_min_unit:
+            raise InvalidRequestError("Inventory reservation is inconsistent with its batch.")
+        batch.reserved_quantity_min -= reservation.quantity_min_unit
+        session.delete(reservation)
 
 
 @router.get("", response_model=PageResponse[PrescriptionDetailResponse])
@@ -99,16 +154,7 @@ def create_prescription(request: Request, payload: PrescriptionCreateRequest, se
     total = 0
     for item in payload.items:
         drug = drugs[item.drug_id]
-        price = session.scalar(
-            select(InventoryBatch.retail_price)
-            .where(
-                InventoryBatch.drug_id == drug.id,
-                InventoryBatch.available_quantity_min > 0,
-                InventoryBatch.expire_date >= func.current_date(),
-            )
-            .order_by(InventoryBatch.expire_date, InventoryBatch.id)
-            .limit(1)
-        ) or 0
+        price = drug.retail_price
         total += price * item.quantity_min_unit
         session.add(PrescriptionItem(prescription_id=prescription.id, drug_id=drug.id, quantity_min_unit=item.quantity_min_unit, snapshot_unit_price=price, snapshot_name=drug.product_name or drug.generic_name, snapshot_specification=drug.specification, usage=item.usage))
     prescription.total_amount = total
@@ -122,10 +168,16 @@ def confirm_prescription(request: Request, prescription_id: UUID, session: Sessi
     prescription = session.scalar(select(Prescription).where(Prescription.id == prescription_id).with_for_update())
     if prescription is None or prescription.doctor_id != doctor.id or prescription.status != PrescriptionStatus.DRAFT.value:
         raise InvalidStateTransitionError("Only your draft prescription can be confirmed.")
-    if prescription.total_amount <= 0:
+    items = list(session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id).order_by(PrescriptionItem.id)).all())
+    if not items or any(item.snapshot_unit_price <= 0 for item in items):
         raise InvalidRequestError("Every prescription item must have a positive retail price before confirmation.")
-    prescription.status = PrescriptionStatus.CONFIRMED.value
-    session.commit()
+    try:
+        _reserve_inventory(session, prescription, items)
+        prescription.status = PrescriptionStatus.CONFIRMED.value
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
     session.refresh(prescription)
     return prescription
 
@@ -145,16 +197,7 @@ def update_prescription(request: Request, prescription_id: UUID, payload: Prescr
     total = 0
     for item in payload.items:
         drug = drugs[item.drug_id]
-        price = session.scalar(
-            select(InventoryBatch.retail_price)
-            .where(
-                InventoryBatch.drug_id == drug.id,
-                InventoryBatch.available_quantity_min > 0,
-                InventoryBatch.expire_date >= func.current_date(),
-            )
-            .order_by(InventoryBatch.expire_date, InventoryBatch.id)
-            .limit(1)
-        ) or 0
+        price = drug.retail_price
         total += price * item.quantity_min_unit
         session.add(PrescriptionItem(prescription_id=prescription.id, drug_id=drug.id, quantity_min_unit=item.quantity_min_unit, snapshot_unit_price=price, snapshot_name=drug.product_name or drug.generic_name, snapshot_specification=drug.specification, usage=item.usage))
     prescription.usage_summary = payload.usage_summary
@@ -206,6 +249,14 @@ def cancel_prescription(
     if prescription is None or prescription.status not in {PrescriptionStatus.DRAFT.value, PrescriptionStatus.CONFIRMED.value}:
         raise InvalidStateTransitionError("Only draft or confirmed prescriptions can be cancelled.")
     assert_cancellation_reason(payload.reason)
-    prescription.status = PrescriptionStatus.CANCELLED.value
-    prescription.cancellation_reason = payload.reason
-    session.commit()
+    try:
+        _release_inventory_reservation(session, prescription.id)
+        pending_payment = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription.id, PaymentOrder.status == "PENDING").with_for_update())
+        if pending_payment is not None:
+            pending_payment.status = "VOID"
+        prescription.status = PrescriptionStatus.CANCELLED.value
+        prescription.cancellation_reason = payload.reason
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
