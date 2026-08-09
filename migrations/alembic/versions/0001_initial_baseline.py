@@ -15,6 +15,10 @@ depends_on = None
 def upgrade() -> None:
     Base.metadata.create_all(bind=op.get_bind())
     op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_icd_codes_search_gin ON icd_codes USING gin "
+        "(to_tsvector('simple', lower(disease_name || ' ' || pinyin_name || ' ' || pinyin_code)))"
+    )
     audited_tables = (
         "users", "patients", "drugs", "inventory_batches", "inventory_transactions",
         "medical_records", "prescriptions", "prescription_items", "purchase_receipts",

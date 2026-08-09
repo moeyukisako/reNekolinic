@@ -40,17 +40,18 @@ type Props = {
   openAmount?: number;
   onClose: () => void;
   onSuccess: () => void;
+  basePath?: string;
 };
 
 type PreviousReturn = { status: string; items?: Array<{ prescription_item_id: string; quantity_min_unit: number }> };
 
-export function PatientRefundModal({ open, prescriptionId, items, preDispense, openAmount, onClose, onSuccess }: Props) {
+export function PatientRefundModal({ open, prescriptionId, items, preDispense, openAmount, onClose, onSuccess, basePath = '/prescriptions' }: Props) {
   const { t } = useTranslation();
   const [form] = Form.useForm<ReturnFormValues>();
   const notify = useNotifications((state) => state.push);
   const previousReturns = useQuery<{ items: PreviousReturn[] }>({
     queryKey: ['prescription-returns', prescriptionId],
-    queryFn: async () => ({ items: await api.get(`/prescriptions/${prescriptionId}/returns`).then((response) => response.data) }),
+    queryFn: async () => ({ items: await api.get(`${basePath}/${prescriptionId}/returns`).then((response) => response.data) }),
     enabled: open && Boolean(prescriptionId) && !preDispense,
   });
   const returnedByItem = useMemo(() => {
@@ -75,7 +76,7 @@ export function PatientRefundModal({ open, prescriptionId, items, preDispense, o
   const refund = useMutation({
     mutationFn: async (values: ReturnFormValues) => {
       if (preDispense) {
-        return (await api.post(`/prescriptions/${prescriptionId}/refunds`, { reason: values.reason })).data;
+        return (await api.post(`${basePath}/${prescriptionId}/refunds`, { reason: values.reason })).data;
       }
       const selectedItems = values.items.filter((item) => Number(item.quantity_to_return || 0) > 0).map((item) => ({
         prescription_item_id: item.prescription_item_id,
@@ -83,7 +84,7 @@ export function PatientRefundModal({ open, prescriptionId, items, preDispense, o
         action: item.action,
       }));
       if (!selectedItems.length) throw new Error(t('prescriptions.returnNoItems'));
-      return (await api.post(`/prescriptions/${prescriptionId}/returns`, { reason: values.reason, items: selectedItems })).data;
+      return (await api.post(`${basePath}/${prescriptionId}/returns`, { reason: values.reason, items: selectedItems })).data;
     },
     onSuccess: (data) => {
       notify({ title: t('prescriptions.returned'), message: t('prescriptions.returnedDetail', { refundNo: data.refund_order?.refund_no || data.refund_no || '' }), level: 'success' });

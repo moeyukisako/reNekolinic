@@ -677,6 +677,69 @@ i18n.addResourceBundle('ja-JP', 'translation', {
   settings: { title: '設定', sections: '設定セクション', intro: '現在のアカウントの表示とセッション設定', display: '表示設定', displayDescription: '現在のアカウントとブラウザに保存されます', theme: 'テーマ', themeDescription: 'ライトまたはダークテーマを選択', language: '言語', languageDescription: '画面とコンポーネントの言語', pageSize: '既定のページサイズ', pageSizeDescription: '一覧と表の表示件数', account: '現在のアカウント', accountDescription: '現在のユーザー情報と有効な権限', security: 'セッションセキュリティ', securityDescription: 'パスワードとブラウザセッションを管理', about: 'このアプリについて', aboutDescription: 'アプリケーション情報と実装の概要', aboutProduct: '製品', aboutVersion: 'バージョン', aboutEnvironment: '環境', aboutStack: '技術スタック', aboutSecurity: 'セキュリティモデル', aboutSecurityValue: 'RBAC権限、改ざん防止監査ログ、トランザクションワークフロー', password: 'パスワードを変更', logout: 'このセッションからログアウト', light: 'ライト', dark: 'ダーク', username: 'ユーザー名', userId: 'ユーザーUUID', name: '氏名', role: 'ロール', permissions: '権限', userManagement: 'ユーザー管理', registerUser: 'ユーザーを登録', userAccount: 'ユーザー', status: '状態', active: '有効', inactive: '無効', editPermissions: '権限を編集', preferencesSaved: '設定を保存しました', preferencesFailed: '設定の保存に失敗しました', permissionLabels: japanesePermissionLabels },
 }, true, true);
 
+i18n.addResourceBundle('zh-CN', 'translation', { settings: { permissionLabels: { icd_read: '\u641c\u7d22 ICD \u4e3b\u6570\u636e', log_read: '\u67e5\u770b\u7cfb\u7edf\u65e5\u5fd7' } } }, true, true);
+i18n.addResourceBundle('en-US', 'translation', { settings: { permissionLabels: { icd_read: 'Search ICD master data', log_read: 'Read application logs' } } }, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', { settings: { permissionLabels: { icd_read: 'ICD\u30de\u30b9\u30bf\u3092\u691c\u7d22', log_read: '\u30b7\u30b9\u30c6\u30e0\u30ed\u30b0\u3092\u95b2\u89a7' } } }, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  patients: { knownAllergy: '\u65e0\u5df2\u77e5\u8fc7\u654f\u53f2', selectIcd: '\u641c\u7d22 ICD \u4ee3\u7801\u6216\u75c5\u540d', searchIcd: '\u641c\u7d22 ICD', remove: '\u79fb\u9664' },
+  retail: { stock: '\u5e93\u5b58 {{count}}', payment: '\u6536\u6b3e\u5355' },
+  settings: { logs: '\u7cfb\u7edf\u65e5\u5fd7', logsDescription: '\u4fdd\u5b58\u5728 logs \u76ee\u5f55\u7684\u8fd1\u671f\u7ed3\u6784\u5316\u65e5\u5fd7', logLevel: '\u7ea7\u522b', logTime: '\u65f6\u95f4', logContent: '\u5185\u5bb9', logFile: '\u6765\u6e90' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  patients: { knownAllergy: 'No known allergies', selectIcd: 'Search ICD code or disease', searchIcd: 'Search ICD', remove: 'Remove' },
+  retail: { stock: 'Stock {{count}}', payment: 'Payment' },
+  settings: { logs: 'Application logs', logsDescription: 'Recent structured logs retained in the logs directory.', logLevel: 'Level', logTime: 'Time', logContent: 'Content', logFile: 'Source' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  patients: { knownAllergy: '\u65e2\u77e5\u306e\u30a2\u30ec\u30eb\u30ae\u30fc\u306a\u3057', selectIcd: 'ICD\u30b3\u30fc\u30c9\u307e\u305f\u306f\u75c5\u540d\u3092\u691c\u7d22', searchIcd: 'ICD\u3092\u691c\u7d22', remove: '\u524a\u9664' },
+  retail: { stock: '\u5728\u5eab {{count}}', payment: '\u652f\u6255\u3044' },
+  settings: { logs: '\u30b7\u30b9\u30c6\u30e0\u30ed\u30b0', logsDescription: 'logs \u30c7\u30a3\u30ec\u30af\u30c8\u30ea\u306b\u4fdd\u5b58\u3055\u308c\u305f\u6700\u65b0\u306e\u69cb\u9020\u5316\u30ed\u30b0', logLevel: '\u30ec\u30d9\u30eb', logTime: '\u6642\u523b', logContent: '\u5185\u5bb9', logFile: '\u30bd\u30fc\u30b9' },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  patients: { diagnoses: 'ICD诊断', primaryDiagnosis: '主诊断', secondaryDiagnosis: '次诊断', primaryDiagnosisHint: '第一条诊断固定为主诊断。', diseaseName: '疾病名称', diagnosisDescription: '诊断说明', addDiagnosis: '添加诊断', readOnlyRecord: '只读病历', editRecord: '编辑病历', newRecordEditor: '新建病历', recordUnlockedHint: '关联处方确认前可随时编辑；确认后病历将锁定。', addenda: '补充/修正记录', noAddenda: '暂无补充说明', addAddendum: '追加补充/修正', addendumContent: '补充/修正内容', addendumPlaceholder: '例如：患者实际右腿疼痛，原文误写为左腿。', addendumPrefix: '补充/修正', recordSaved: '病历已保存', recordSavedDetail: '病历内容已更新。', recordSaveFailed: '病历保存失败', recordSaveFailedDetail: '请检查必填项和ICD诊断快照。', addendumSaved: '补充说明已保存', addendumSavedDetail: '补充/修正已追加到只读病历。' },
+  pharmacy: { dispensingCategory: '药品限定标记', reimbursementCategory: '报销类别', classA: '甲类', classB: '乙类', classC: '丙类', editClassification: '编辑 {{name}} 的药品分类', classificationUpdated: '药品分类已更新', classificationUpdatedDetail: '限定标记和报销类别已保存。', classificationFailed: '药品分类更新失败', classificationFailedDetail: '请检查分类值和操作权限。' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  patients: { diagnoses: 'ICD diagnoses', primaryDiagnosis: 'Primary diagnosis', secondaryDiagnosis: 'Secondary diagnosis', primaryDiagnosisHint: 'The first diagnosis is always primary.', diseaseName: 'Disease name', diagnosisDescription: 'Description', addDiagnosis: 'Add diagnosis', readOnlyRecord: 'Read-only medical record', editRecord: 'Edit medical record', newRecordEditor: 'New medical record', recordUnlockedHint: 'Editable until a linked prescription is confirmed; confirmation locks the record.', addenda: 'Addenda', noAddenda: 'No addenda', addAddendum: 'Add supplement/correction', addendumContent: 'Supplement/correction', addendumPlaceholder: 'Example: The patient reported right-leg pain; left-leg was entered in error.', addendumPrefix: 'Supplement/correction', recordSaved: 'Medical record saved', recordSavedDetail: 'The medical record was updated.', recordSaveFailed: 'Medical record save failed', recordSaveFailedDetail: 'Check required fields and ICD snapshots.', addendumSaved: 'Addendum saved', addendumSavedDetail: 'The supplement/correction was appended to the read-only record.' },
+  pharmacy: { dispensingCategory: 'Dispensing category', reimbursementCategory: 'Reimbursement category', classA: 'Class A', classB: 'Class B', classC: 'Class C', editClassification: 'Edit classification for {{name}}', classificationUpdated: 'Drug classification updated', classificationUpdatedDetail: 'The dispensing and reimbursement categories were saved.', classificationFailed: 'Classification update failed', classificationFailedDetail: 'Check the category values and permissions.' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  patients: { diagnoses: 'ICD診断', primaryDiagnosis: '主診断', secondaryDiagnosis: '副診断', primaryDiagnosisHint: '最初の診断が常に主診断です。', diseaseName: '病名', diagnosisDescription: '診断説明', addDiagnosis: '診断を追加', readOnlyRecord: '読み取り専用診療記録', editRecord: '診療記録を編集', newRecordEditor: '診療記録を作成', recordUnlockedHint: '関連処方が確認されるまで編集でき、確認後はロックされます。', addenda: '追記・訂正', noAddenda: '追記はありません', addAddendum: '追記・訂正を追加', addendumContent: '追記・訂正内容', addendumPlaceholder: '例：実際は右脚の痛みで、左脚という記載は誤りでした。', addendumPrefix: '追記・訂正', recordSaved: '診療記録を保存しました', recordSavedDetail: '内容を更新しました。', recordSaveFailed: '保存に失敗しました', recordSaveFailedDetail: '必須項目とICDスナップショットを確認してください。', addendumSaved: '追記を保存しました', addendumSavedDetail: '読み取り専用記録に追記・訂正を追加しました。' },
+  pharmacy: { dispensingCategory: '医薬品区分', reimbursementCategory: '償還区分', classA: '甲類', classB: '乙類', classC: '丙類', editClassification: '{{name}} の医薬品区分を編集', classificationUpdated: '医薬品区分を更新しました', classificationUpdatedDetail: '医薬品区分と償還区分を保存しました。', classificationFailed: '区分の更新に失敗しました', classificationFailedDetail: '区分と権限を確認してください。' },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', { settings: { permissionLabels: { retail_order_read: '查看零售单', retail_order_create: '创建零售单', medical_record_update: '编辑病历与追加补充说明' } } }, true, true);
+i18n.addResourceBundle('en-US', 'translation', { settings: { permissionLabels: { retail_order_read: 'Read retail orders', retail_order_create: 'Create retail orders', medical_record_update: 'Edit records and append addenda' } } }, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', { settings: { permissionLabels: { retail_order_read: '小売注文を表示', retail_order_create: '小売注文を作成', medical_record_update: '診療記録を編集して追記' } } }, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  nav: { retail: '零售' },
+  retail: { title: '零售单', description: '无病历关联的非处方药销售', sell: '卖药', sellTitle: '创建零售单', search: '零售单号或UUID', selectDrug: '选择非处方药', addItem: '添加药品', quantity: '数量', orderId: '零售单UUID', confirm: '确认零售单', registerPayment: '登记收款', confirmPayment: '确认收款', dispense: '发药', created: '零售单已创建', createdDetail: '零售单已保存为草稿。', confirmed: '零售单已确认', confirmedDetail: '库存已按FEFO规则预留。', paymentRegistered: '收款单已登记', paymentRegisteredDetail: '请确认收款后再发药。', paymentConfirmed: '收款已确认', paymentConfirmedDetail: '零售单现在可以发药。', dispensed: '零售单已发药', dispensedDetail: '库存和发药流水已更新。', failed: '零售操作失败', failedDetail: '请检查药品分类、库存和订单状态。' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  nav: { retail: 'Retail' },
+  retail: { title: 'Retail orders', description: 'OTC sales without a medical record', sell: 'Sell drugs', sellTitle: 'Create retail order', search: 'Retail number or UUID', selectDrug: 'Select an OTC drug', addItem: 'Add drug', quantity: 'Quantity', orderId: 'Retail order UUID', confirm: 'Confirm retail order', registerPayment: 'Register payment', confirmPayment: 'Confirm payment', dispense: 'Dispense', created: 'Retail order created', createdDetail: 'The retail order was saved as a draft.', confirmed: 'Retail order confirmed', confirmedDetail: 'Inventory was reserved using FEFO.', paymentRegistered: 'Payment registered', paymentRegisteredDetail: 'Confirm the payment before dispensing.', paymentConfirmed: 'Payment confirmed', paymentConfirmedDetail: 'The retail order can now be dispensed.', dispensed: 'Retail order dispensed', dispensedDetail: 'Inventory and dispense transactions were updated.', failed: 'Retail operation failed', failedDetail: 'Check the drug category, stock, and order status.' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  nav: { retail: '小売' },
+  retail: { title: '小売注文', description: '診療記録のないOTC販売', sell: '販売', sellTitle: '小売注文を作成', search: '小売番号またはUUID', selectDrug: 'OTC医薬品を選択', addItem: '医薬品を追加', quantity: '数量', orderId: '小売注文UUID', confirm: '小売注文を確認', registerPayment: '支払いを登録', confirmPayment: '支払いを確認', dispense: '調剤', created: '小売注文を作成しました', createdDetail: '下書きとして保存しました。', confirmed: '小売注文を確認しました', confirmedDetail: 'FEFOで在庫を予約しました。', paymentRegistered: '支払いを登録しました', paymentRegisteredDetail: '調剤前に支払いを確認してください。', paymentConfirmed: '支払いを確認しました', paymentConfirmedDetail: '調剤できる状態になりました。', dispensed: '調剤が完了しました', dispensedDetail: '在庫と取引履歴を更新しました。', failed: '小売処理に失敗しました', failedDetail: '分類、在庫、状態を確認してください。' },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  patients: { height: '身高', weight: '体重', temperature: '体温', pulse: '脉搏', bloodPressure: '血压', systolicBp: '收缩压', diastolicBp: '舒张压', currentHistory: '现病史', pastHistory: '既往史', medicalAdvice: '医嘱', allergy: '过敏情况', knownAllergy: '无已知过敏史', confirmAllergyTitle: '请确认过敏情况', confirmAllergyDetail: '保存病历前，请再次确认患者的过敏情况。' },
+  prescriptions: { duplicateDrug: '药品重复', duplicateDrugDetail: '同一种药品只能填写一行，请在同一行调整数量。' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  patients: { height: 'Height', weight: 'Weight', temperature: 'Temperature', pulse: 'Pulse', bloodPressure: 'Blood pressure', systolicBp: 'Systolic BP', diastolicBp: 'Diastolic BP', currentHistory: 'Present illness', pastHistory: 'Past history', medicalAdvice: 'Medical advice', allergy: 'Allergies', knownAllergy: 'No known allergies', confirmAllergyTitle: 'Confirm allergy information', confirmAllergyDetail: 'Please confirm the patient allergy status before saving this medical record.' },
+  prescriptions: { duplicateDrug: 'Duplicate drug', duplicateDrugDetail: 'Select each drug only once and adjust its quantity in the same row.' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  patients: { height: '身長', weight: '体重', temperature: '体温', pulse: '脈拍', bloodPressure: '血圧', systolicBp: '収縮期血圧', diastolicBp: '拡張期血圧', currentHistory: '現病歴', pastHistory: '既往歴', medicalAdvice: '指示', allergy: 'アレルギー', knownAllergy: '既知のアレルギーなし', confirmAllergyTitle: 'アレルギー情報の確認', confirmAllergyDetail: '診療記録を保存する前に、患者のアレルギー情報を再確認してください。' },
+  prescriptions: { duplicateDrug: '薬品が重複しています', duplicateDrugDetail: '同じ薬品は1行のみ選択し、同じ行で数量を調整してください。' },
+}, true, true);
+
 i18n.addResourceBundle('zh-CN', 'translation', {
   prescriptions: {
     refundBeforeDispense: '\u672a\u53d1\u836f\u9000\u8d39',
@@ -842,12 +905,18 @@ i18n.addResourceBundle(
 );
 
 i18n.addResourceBundle('zh-CN', 'translation', {
+  status: { PENDING_PAYMENT: '待确认收款' },
+  prescriptions: { openPayment: '查看收款' },
   audit: { operationType: '业务操作', summary: '摘要', aggregate: '业务对象', details: '明细', detailCount: '{{count}} 条明细' },
 }, true, true);
 i18n.addResourceBundle('en-US', 'translation', {
+  status: { PENDING_PAYMENT: 'Payment pending' },
+  prescriptions: { openPayment: 'Open payment' },
   audit: { operationType: 'Business operation', summary: 'Summary', aggregate: 'Aggregate', details: 'Details', detailCount: '{{count}} details' },
 }, true, true);
 i18n.addResourceBundle('ja-JP', 'translation', {
+  status: { PENDING_PAYMENT: '支払い確認待ち' },
+  prescriptions: { openPayment: '支払いを開く' },
   audit: { operationType: '業務操作', summary: '概要', aggregate: '対象', details: '明細', detailCount: '{{count}}件の明細' },
 }, true, true);
 i18n.addResourceBundle('zh-CN', 'translation', {
@@ -858,6 +927,32 @@ i18n.addResourceBundle('en-US', 'translation', {
 }, true, true);
 i18n.addResourceBundle('ja-JP', 'translation', {
   settings: { aboutService: 'サービス状態', aboutDatabase: 'データベース状態', aboutRepository: 'GitHubリポジトリ', aboutCopyright: '著作権', aboutChecking: '確認中', aboutOnline: 'サービス稼働中', aboutOffline: 'サービス利用不可', aboutConnected: 'データベース接続済み', aboutUnavailable: 'データベース利用不可', aboutUpdate: '更新', aboutUpdateAvailable: '更新あり（{{version}}）', aboutUpToDate: '最新です' },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  patients: { unsavedTitle: '未保存的修改', unsavedMessage: '未保存的修改将丢失，确认继续吗？', recordId: '病历' },
+  payments: { retailOrder: '零售单', paymentOrder: '付款单' },
+  retail: { inventoryFailed: '库存加载失败，请稍后重试。' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  patients: { unsavedTitle: 'Unsaved changes', unsavedMessage: 'Unsaved changes will be lost. Continue?', recordId: 'Medical record' },
+  payments: { retailOrder: 'Retail order', paymentOrder: 'Payment order' },
+  retail: { inventoryFailed: 'Inventory could not be loaded. Please try again.' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  patients: { unsavedTitle: '未保存の変更', unsavedMessage: '未保存の変更は失われます。続行しますか？', recordId: '診療記録' },
+  payments: { retailOrder: '小売注文', paymentOrder: '支払伝票' },
+  retail: { inventoryFailed: '在庫を読み込めませんでした。もう一度お試しください。' },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  settings: { logsDescription: '按日期保存的 Nekolinic 结构化日志文件。', logFileName: '日志文件', logDate: '日期', logSize: '大小', logUpdated: '更新时间', logDownload: '下载', logDownloadFailed: '日志下载失败。' },
+}, true, true);
+i18n.addResourceBundle('en-US', 'translation', {
+  settings: { logsDescription: 'Structured Nekolinic logs saved as one file per date.', logFileName: 'Log file', logDate: 'Date', logSize: 'Size', logUpdated: 'Updated', logDownload: 'Download', logDownloadFailed: 'Log download failed.' },
+}, true, true);
+i18n.addResourceBundle('ja-JP', 'translation', {
+  settings: { logsDescription: 'Nekolinicの構造化ログを日付ごとに保存します。', logFileName: 'ログファイル', logDate: '日付', logSize: 'サイズ', logUpdated: '更新日時', logDownload: 'ダウンロード', logDownloadFailed: 'ログのダウンロードに失敗しました。' },
 }, true, true);
 
 export default i18n;

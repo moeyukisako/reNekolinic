@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Col, Form, Input, InputNumber, Modal, Row } from 'antd';
+import { Col, Form, Input, InputNumber, Modal, Row, Select } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
 import { useNotifications } from '../../stores';
@@ -16,6 +16,8 @@ type DrugValues = {
   package_size: number;
   specification: string;
   retail_price: number;
+  dispensing_category: string;
+  reimbursement_category: string;
 };
 
 export function CreateDrugModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -84,6 +86,16 @@ export function CreateDrugModal({ open, onClose }: { open: boolean; onClose: () 
           <Col xs={24} md={12}>
             <Form.Item name="dosage_form" label={t('pharmacy.dosageForm')} rules={[{ required: true }]}>
               <Input placeholder={t('pharmacy.dosageFormPlaceholder')} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="dispensing_category" label={t('pharmacy.dispensingCategory', { defaultValue: 'Dispensing category' })} rules={[{ required: true }]} initialValue="OTC-GREEN">
+              <Select options={['OTC-GREEN', 'OTC-RED', 'RX', 'RX-SPIRIT-1', 'RX-SPIRIT-2'].map((value) => ({ value, label: value }))} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            <Form.Item name="reimbursement_category" label={t('pharmacy.reimbursementCategory', { defaultValue: 'Reimbursement category' })} rules={[{ required: true }]} initialValue="CLASS_C">
+              <Select options={[{ value: 'CLASS_A', label: t('pharmacy.classA', { defaultValue: 'Class A' }) }, { value: 'CLASS_B', label: t('pharmacy.classB', { defaultValue: 'Class B' }) }, { value: 'CLASS_C', label: t('pharmacy.classC', { defaultValue: 'Class C' }) }]} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>

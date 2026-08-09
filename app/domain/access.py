@@ -23,6 +23,7 @@ PERM_PATIENT_UPDATE = "patient:update"
 PERM_PATIENT_MERGE = "patient:merge"
 PERM_MEDICAL_RECORD_READ = "medical_record:read"
 PERM_MEDICAL_RECORD_CREATE = "medical_record:create"
+PERM_MEDICAL_RECORD_UPDATE = "medical_record:update"  # Edit unlocked medical records and add addenda
 PERM_PRESCRIPTION_READ = "prescription:read"
 PERM_INVENTORY_READ = "inventory:read"
 PERM_DRUG_PRICE_UPDATE = "drug:price_update"
@@ -35,6 +36,10 @@ PERM_USER_MANAGE = "user:manage"  # Create, activate, and authorize users
 PERM_WORKFLOW_READ = "workflow:read"  # GET /workflow/tasks, /workflow/tasks/{id}, /workflow/stream
 PERM_WORKFLOW_CLAIM = "workflow:claim"  # POST /workflow/tasks/{id}/claim
 PERM_WORKFLOW_RESOLVE = "workflow:resolve"  # POST /workflow/tasks/{id}/resolve and /cancel
+PERM_RETAIL_ORDER_READ = "retail_order:read"  # Read retail orders and details.
+PERM_RETAIL_ORDER_CREATE = "retail_order:create"  # Create OTC retail orders.
+PERM_ICD_READ = "icd:read"  # Search authoritative ICD-10 catalogue.
+PERM_LOG_READ = "log:read"  # List and download dated application log files from administrator settings.
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
@@ -52,11 +57,15 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_PATIENT_MERGE,
             PERM_MEDICAL_RECORD_READ,
             PERM_MEDICAL_RECORD_CREATE,
+            PERM_MEDICAL_RECORD_UPDATE,
             PERM_INVENTORY_READ,
             PERM_INVENTORY_ADJUSTMENT_READ,
             PERM_WORKFLOW_READ,
             PERM_WORKFLOW_CLAIM,
             PERM_WORKFLOW_RESOLVE,
+            PERM_RETAIL_ORDER_READ,
+            PERM_RETAIL_ORDER_CREATE,
+            PERM_ICD_READ,
         }
     ),
     Role.NURSE: frozenset(
@@ -73,6 +82,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_PATIENT_MERGE,
             PERM_MEDICAL_RECORD_READ,
             PERM_MEDICAL_RECORD_CREATE,
+            PERM_MEDICAL_RECORD_UPDATE,
             PERM_INVENTORY_READ,
             PERM_PRESCRIPTION_RETURN,
             PERM_INVENTORY_ADJUSTMENT_READ,
@@ -81,6 +91,9 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_WORKFLOW_READ,
             PERM_WORKFLOW_CLAIM,
             PERM_WORKFLOW_RESOLVE,
+            PERM_RETAIL_ORDER_READ,
+            PERM_RETAIL_ORDER_CREATE,
+            PERM_ICD_READ,
         }
     ),
     Role.ADMIN: frozenset(
@@ -100,6 +113,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_PATIENT_MERGE,
             PERM_MEDICAL_RECORD_READ,
             PERM_MEDICAL_RECORD_CREATE,
+            PERM_MEDICAL_RECORD_UPDATE,
             PERM_PRESCRIPTION_READ,
             PERM_INVENTORY_READ,
             PERM_DRUG_PRICE_UPDATE,
@@ -112,6 +126,10 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             PERM_WORKFLOW_READ,
             PERM_WORKFLOW_CLAIM,
             PERM_WORKFLOW_RESOLVE,
+            PERM_RETAIL_ORDER_READ,
+            PERM_RETAIL_ORDER_CREATE,
+            PERM_ICD_READ,
+            PERM_LOG_READ,
         }
     ),
 }
@@ -126,13 +144,14 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_PURCHASE_READ: "Read purchase receipt details.",
     PERM_PURCHASE_RECEIVE: "Receive purchase stock.",
     PERM_PURCHASE_RETURN: "Return received stock to a supplier.",
-    PERM_SYSTEM_CONFIG: "Manage users and system configuration.",
+    PERM_SYSTEM_CONFIG: "Manage users, drug classifications, and system configuration.",
     PERM_PATIENT_READ: "Read active patient records.",
     PERM_PATIENT_CREATE: "Create patient records.",
     PERM_PATIENT_UPDATE: "Update active patient records.",
     PERM_PATIENT_MERGE: "Merge duplicate patient records.",
     PERM_MEDICAL_RECORD_READ: "Read medical records for active patients.",
     PERM_MEDICAL_RECORD_CREATE: "Create medical records for active patients.",
+    PERM_MEDICAL_RECORD_UPDATE: "Edit unlocked medical records and append addenda.",
     PERM_PRESCRIPTION_READ: "Read prescriptions within the permitted data scope.",
     PERM_INVENTORY_READ: "Read drugs, batches, inventory balances, and transactions.",
     PERM_DRUG_PRICE_UPDATE: "Update one drug's retail price across all batches.",
@@ -145,6 +164,10 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_WORKFLOW_READ: "Read current workflow tasks and subscribe to task updates.",
     PERM_WORKFLOW_CLAIM: "Atomically claim an open workflow task for the current operator.",
     PERM_WORKFLOW_RESOLVE: "Resolve or cancel a workflow task after its business action is complete.",
+    PERM_RETAIL_ORDER_READ: "Read OTC retail orders.",
+    PERM_RETAIL_ORDER_CREATE: "Create OTC retail orders without a medical record.",
+    PERM_ICD_READ: "Search the authoritative ICD-10 catalogue.",
+    PERM_LOG_READ: "List and download dated Nekolinic application log files.",
 }
 
 
@@ -153,7 +176,7 @@ ALL_PERMISSIONS = frozenset(PERMISSION_DESCRIPTIONS)
 # These permissions protect administrative control planes. They are never
 # granted through a non-admin user's mutable override.
 ADMIN_ONLY_PERMISSIONS = frozenset(
-    {PERM_SYSTEM_CONFIG, PERM_AUDIT_READ, PERM_USER_MANAGE}
+    {PERM_SYSTEM_CONFIG, PERM_AUDIT_READ, PERM_USER_MANAGE, PERM_LOG_READ}
 )
 ASSIGNABLE_PERMISSIONS = ALL_PERMISSIONS - ADMIN_ONLY_PERMISSIONS
 

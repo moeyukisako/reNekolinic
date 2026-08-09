@@ -1,6 +1,6 @@
 from decimal import Decimal
 from datetime import date, datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from uuid import UUID
 
 from app.domain.prescriptions import PrescriptionStatus
@@ -21,17 +21,26 @@ class PrescriptionItemCreateRequest(BaseModel):
 class PrescriptionCreateRequest(BaseModel):
     prescription_no: str = Field(min_length=1, max_length=50)
     patient_id: UUID
+    medical_record_id: UUID | None = None
     items: list[PrescriptionItemCreateRequest] = Field(min_length=1)
     usage_summary: str | None = Field(default=None, max_length=1000)
     metadata: dict = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_duplicate_drugs(self) -> "PrescriptionCreateRequest":
+        drug_ids = [item.drug_id for item in self.items]
+        if len(drug_ids) != len(set(drug_ids)):
+            raise ValueError("A prescription cannot contain the same drug more than once.")
+        return self
 
 
 class PrescriptionResponse(BaseModel):
     model_config = {"from_attributes": True}
     id: UUID
     prescription_no: str
-    patient_id: UUID
+    patient_id: UUID | None
     doctor_id: UUID
+    medical_record_id: UUID | None = None
     status: PrescriptionStatus
     total_amount: Decimal
     usage_summary: str | None
@@ -39,6 +48,9 @@ class PrescriptionResponse(BaseModel):
     created_at: datetime
     patient_name: str | None = None
     doctor_name: str | None = None
+    payment_id: UUID | None = None
+    payment_status: str | None = None
+    order_type: str = "PRESCRIPTION"
 
 
 class PrescriptionItemResponse(BaseModel):
@@ -69,3 +81,10 @@ class PrescriptionUpdateRequest(BaseModel):
     items: list[PrescriptionItemCreateRequest] = Field(min_length=1)
     usage_summary: str | None = Field(default=None, max_length=1000)
     metadata: dict = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def reject_duplicate_drugs(self) -> "PrescriptionUpdateRequest":
+        drug_ids = [item.drug_id for item in self.items]
+        if len(drug_ids) != len(set(drug_ids)):
+            raise ValueError("A prescription cannot contain the same drug more than once.")
+        return self

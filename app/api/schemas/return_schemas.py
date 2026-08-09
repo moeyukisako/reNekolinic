@@ -63,7 +63,7 @@ class PatientReturnResponse(BaseModel):
     id: UUID
     return_no: str
     prescription_id: UUID
-    patient_id: UUID
+    patient_id: UUID | None
     operator_id: UUID
     amount: Decimal
     reason: str

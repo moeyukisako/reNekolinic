@@ -47,6 +47,24 @@ class UserPreference(Base):
     )
 
 
+class IcdCode(Base):
+    """Authoritative ICD-10 catalogue used by medical-record snapshots."""
+    __tablename__ = "icd_codes"
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    disease_name: Mapped[str] = mapped_column(String(500), nullable=False)
+    pinyin_name: Mapped[str] = mapped_column(String(1000), nullable=False)
+    pinyin_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    source_version: Mapped[str] = mapped_column(String(30), nullable=False)
+    is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), onupdate=lambda: datetime.now(timezone.utc), nullable=False)
+    __table_args__ = (
+        Index("ix_icd_codes_code_btree", "code"),
+        Index("ix_icd_codes_disease_name_btree", "disease_name"),
+        Index("ix_icd_codes_pinyin_name_btree", "pinyin_name"),
+    )
+
+
 class Patient(MutableRecordMixin, Base):
     __tablename__ = "patients"
     name: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
@@ -67,7 +85,37 @@ class MedicalRecord(Base):
     author_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     chief_complaint: Mapped[str | None] = mapped_column(String(1000))
     diagnosis: Mapped[str | None] = mapped_column(String(2000))
+    height_cm: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    weight_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    temperature_c: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    pulse: Mapped[int | None] = mapped_column(BigInteger)
+    systolic_bp: Mapped[int | None] = mapped_column(BigInteger)
+    diastolic_bp: Mapped[int | None] = mapped_column(BigInteger)
+    current_history: Mapped[str | None] = mapped_column(String(4000))
+    past_history: Mapped[str | None] = mapped_column(String(4000))
+    medical_advice: Mapped[str | None] = mapped_column(String(4000))
+    allergy_history: Mapped[str] = mapped_column(String(2000), nullable=False, server_default=text("'无已知过敏史'"))
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
+
+
+class MedicalRecordDiagnosis(Base):
+    __tablename__ = "medical_record_diagnoses"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    medical_record_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("medical_records.id", ondelete="RESTRICT"), nullable=False, index=True)
+    sequence_no: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    icd_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    disease_name: Mapped[str] = mapped_column(String(500), nullable=False)
+    description: Mapped[str] = mapped_column(String(2000), nullable=False)
+    __table_args__ = (UniqueConstraint("medical_record_id", "sequence_no", name="medical_record_diagnosis_order"),)
+
+
+class MedicalRecordAddendum(Base):
+    __tablename__ = "medical_record_addenda"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    medical_record_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("medical_records.id", ondelete="RESTRICT"), nullable=False, index=True)
+    author_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    content: Mapped[str] = mapped_column(String(4000), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
 
 
@@ -85,10 +133,14 @@ class Drug(MutableRecordMixin, Base):
     package_size: Mapped[int] = mapped_column(BigInteger, nullable=False)
     specification: Mapped[str] = mapped_column(String(100), nullable=False)
     retail_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
+    dispensing_category: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'OTC-GREEN'"))
+    reimbursement_category: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'CLASS_C'"))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
     __table_args__ = (
         CheckConstraint("package_size > 0", name="drug_package_size_positive"),
         CheckConstraint("retail_price >= 0", name="drug_retail_price_nonnegative"),
+        CheckConstraint("dispensing_category IN ('OTC-GREEN', 'OTC-RED', 'RX', 'RX-SPIRIT-1', 'RX-SPIRIT-2')", name="drug_dispensing_category_valid"),
+        CheckConstraint("reimbursement_category IN ('CLASS_A', 'CLASS_B', 'CLASS_C')", name="drug_reimbursement_category_valid"),
         UniqueConstraint("generic_name", "manufacturer_name", "dosage_form", "specification", "package_unit", "min_unit", "package_size", name="drug_sku_identity"),
     )
 
@@ -114,15 +166,21 @@ class InventoryBatch(MutableRecordMixin, Base):
 class Prescription(MutableRecordMixin, Base):
     __tablename__ = "prescriptions"
     prescription_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
-    patient_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    patient_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=True, index=True)
+    medical_record_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("medical_records.id", ondelete="RESTRICT"), index=True)
     doctor_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
     diagnosed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     usage_summary: Mapped[str | None] = mapped_column(String(1000))
     cancellation_reason: Mapped[str | None] = mapped_column(String(500))
+    order_type: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PRESCRIPTION'"))
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    __table_args__ = (CheckConstraint("status IN ('DRAFT', 'CONFIRMED', 'PAID', 'DISPENSED', 'CANCELLED')", name="prescription_status_valid"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('DRAFT', 'CONFIRMED', 'PAID', 'DISPENSED', 'CANCELLED')", name="prescription_status_valid"),
+        CheckConstraint("order_type IN ('PRESCRIPTION', 'RETAIL')", name="prescription_order_type_valid"),
+        CheckConstraint("(order_type = 'PRESCRIPTION' AND patient_id IS NOT NULL) OR order_type = 'RETAIL'", name="prescription_order_binding_valid"),
+    )
 
 
 class PrescriptionItem(MutableRecordMixin, Base):
@@ -230,7 +288,8 @@ class PatientReturn(MutableRecordMixin, Base):
     __tablename__ = "patient_returns"
     return_no: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
     prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
-    patient_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=False, index=True)
+    patient_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), nullable=True, index=True)
+    medical_record_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("medical_records.id", ondelete="RESTRICT"), index=True)
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     reason: Mapped[str] = mapped_column(String(500), nullable=False)

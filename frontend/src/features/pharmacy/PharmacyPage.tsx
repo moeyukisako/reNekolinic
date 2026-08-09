@@ -55,6 +55,7 @@ type ReceiveValues = {
 };
 
 type PriceValues = { retail_price: number };
+type ClassificationValues = { dispensing_category: string; reimbursement_category: string };
 type AdjustmentValues = { batch_id: string; quantity_delta_min_unit: number; reason: string };
 type ReversalValues = { reason: string };
 
@@ -70,11 +71,11 @@ type InventoryBatchRow = {
   sellable_quantity_min: number;
   retail_price: number;
 };
-type DrugRow = { id: string; generic_name: string; product_name?: string | null; specification: string; retail_price: number };
+type DrugRow = { id: string; generic_name: string; product_name?: string | null; specification: string; retail_price: number; dispensing_category: string; reimbursement_category: string };
 type BatchAllocation = { batch_id: string; batch_number: string; expire_date: string; quantity_min_unit: number; allocation_type: string };
 type DispenseItem = { snapshot_name: string; snapshot_specification: string; quantity_min_unit: number; usage?: string | null; batch_allocations?: BatchAllocation[] };
 type DispenseRow = { id: string; prescription_no: string; patient_id: string; patient_name?: string | null; items?: DispenseItem[]; total_amount: number; created_at: string; status: string };
-type CatalogRow = { id: string; name: string; genericName: string; quantity: number; reserved: number; batches: number; retailPrice: number; earliestExpiry: string | null; daysUntilExpiry: number | null; hasExpired: boolean; hasExpiring: boolean; expiredBatches: InventoryBatchRow[] };
+type CatalogRow = { id: string; name: string; genericName: string; dispensingCategory: string; reimbursementCategory: string; quantity: number; reserved: number; batches: number; retailPrice: number; earliestExpiry: string | null; daysUntilExpiry: number | null; hasExpired: boolean; hasExpiring: boolean; expiredBatches: InventoryBatchRow[] };
 type AdjustmentRow = { id: string; operator_id: string; operator_name?: string | null; reason: string; adjustment_type: string; status: string; created_at: string };
 
 function daysUntilExpiry(value?: string | null): number | null {
@@ -94,6 +95,7 @@ export function PharmacyPage() {
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [drugOpen, setDrugOpen] = useState(false);
   const [priceOpen, setPriceOpen] = useState(false);
+  const [classificationOpen, setClassificationOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
   const [reverseOpen, setReverseOpen] = useState(false);
   const [selectedDrug, setSelectedDrug] = useState<CatalogRow>();
@@ -110,6 +112,7 @@ export function PharmacyPage() {
   );
   const [receiveForm] = Form.useForm<ReceiveValues>();
   const [priceForm] = Form.useForm<PriceValues>();
+  const [classificationForm] = Form.useForm<ClassificationValues>();
   const [adjustForm] = Form.useForm<AdjustmentValues>();
   const [reverseForm] = Form.useForm<ReversalValues>();
   const client = useQueryClient();
@@ -201,6 +204,16 @@ export function PharmacyPage() {
     onError: () => notify({ title: t('pharmacy.priceFailed'), message: t('pharmacy.priceFailedDetail'), level: 'error' }),
   });
 
+  const updateClassification = useMutation({
+    mutationFn: async (values: ClassificationValues) => selectedDrug ? (await api.patch(`/inventory/drugs/${selectedDrug.id}/classification`, values)).data : undefined,
+    onSuccess: () => {
+      setClassificationOpen(false);
+      void client.invalidateQueries({ queryKey: ['drugs'] });
+      notify({ title: t('pharmacy.classificationUpdated'), message: t('pharmacy.classificationUpdatedDetail'), level: 'success' });
+    },
+    onError: () => notify({ title: t('pharmacy.classificationFailed'), message: t('pharmacy.classificationFailedDetail'), level: 'error' }),
+  });
+
   const adjustInventory = useMutation({
     mutationFn: async (values: AdjustmentValues) => (
       await api.post('/inventory/adjustments', {
@@ -260,6 +273,8 @@ export function PharmacyPage() {
         id: drug.id,
         name: drug.product_name || drug.generic_name,
         genericName: drug.generic_name,
+        dispensingCategory: drug.dispensing_category,
+        reimbursementCategory: drug.reimbursement_category,
         quantity: 0,
         reserved: 0,
         batches: 0,
@@ -276,6 +291,8 @@ export function PharmacyPage() {
         id: row.drug_id,
         name: row.product_name || row.generic_name,
         genericName: row.generic_name,
+        dispensingCategory: 'OTC-GREEN',
+        reimbursementCategory: 'CLASS_C',
         quantity: 0,
         reserved: 0,
         batches: 0,
@@ -388,6 +405,7 @@ export function PharmacyPage() {
 
   const inventoryColumns = [
     { title: t('pharmacy.drug'), dataIndex: 'name', render: (value: string, row: CatalogRow) => <div><strong>{value}</strong><div className="table-secondary">{row.genericName}</div></div> },
+    { title: t('pharmacy.dispensingCategory'), render: (_: unknown, row: CatalogRow) => <Button type="text" onClick={() => { setSelectedDrug(row); classificationForm.setFieldsValue({ dispensing_category: row.dispensingCategory, reimbursement_category: row.reimbursementCategory }); setClassificationOpen(true); }}><Space size={4}><Tag>{row.dispensingCategory}</Tag><Tag>{t(`pharmacy.${row.reimbursementCategory === 'CLASS_A' ? 'classA' : row.reimbursementCategory === 'CLASS_B' ? 'classB' : 'classC'}`)}</Tag><Pencil size={13} /></Space></Button> },
     { title: t('pharmacy.stockQuantity'), dataIndex: 'quantity', render: (value: number) => <strong>{value}</strong> },
     { title: t('pharmacy.batchCount'), dataIndex: 'batches' },
     {
@@ -646,6 +664,10 @@ export function PharmacyPage() {
 
       <Modal title={t('pharmacy.editPriceTitle', { name: selectedDrug?.name || '' })} open={priceOpen} onCancel={() => setPriceOpen(false)} onOk={() => priceForm.submit()} okButtonProps={{ disabled: updatePrice.isPending }}>
         <Form form={priceForm} layout="vertical" onFinish={(values) => updatePrice.mutate(values)}><Form.Item name="retail_price" label={t('pharmacy.retailPrice')} rules={[{ required: true }]}><InputNumber min={0} precision={4} style={{ width: '100%' }} /></Form.Item></Form>
+      </Modal>
+
+      <Modal title={t('pharmacy.editClassification', { name: selectedDrug?.name || '' })} open={classificationOpen} onCancel={() => setClassificationOpen(false)} onOk={() => classificationForm.submit()} okButtonProps={{ disabled: updateClassification.isPending }}>
+        <Form form={classificationForm} layout="vertical" onFinish={(values) => updateClassification.mutate(values)}><Form.Item name="dispensing_category" label={t('pharmacy.dispensingCategory')} rules={[{ required: true }]}><Select options={['OTC-GREEN', 'OTC-RED', 'RX', 'RX-SPIRIT-1', 'RX-SPIRIT-2'].map((value) => ({ value, label: value }))} /></Form.Item><Form.Item name="reimbursement_category" label={t('pharmacy.reimbursementCategory')} rules={[{ required: true }]}><Select options={[{ value: 'CLASS_A', label: t('pharmacy.classA') }, { value: 'CLASS_B', label: t('pharmacy.classB') }, { value: 'CLASS_C', label: t('pharmacy.classC') }]} /></Form.Item></Form>
       </Modal>
 
       <Modal title={t('pharmacy.adjustTitle', { name: selectedDrug?.name || '' })} open={adjustOpen} onCancel={() => setAdjustOpen(false)} onOk={() => adjustForm.submit()} okButtonProps={{ disabled: adjustInventory.isPending }}>

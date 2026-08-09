@@ -26,6 +26,7 @@ import {
   Save,
   ShieldCheck,
   ChevronDown,
+  Download,
   Images,
   RotateCw,
   Upload as UploadIcon,
@@ -33,6 +34,7 @@ import {
   UserRound,
   Users,
   Info,
+  FileText,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -55,7 +57,8 @@ type CreateUserValues = {
   permissions: string[];
 };
 
-type SettingsSection = 'appearance' | 'account' | 'users' | 'security' | 'about';
+type SettingsSection = 'appearance' | 'account' | 'users' | 'security' | 'logs' | 'about';
+type LogFile = { name: string; date: string; size_bytes: number; modified_at: number };
 
 type BackgroundItem = { name: string; url: string };
 
@@ -133,6 +136,27 @@ export function SettingsPage() {
     queryFn: async () => (await api.get('/system/version')).data,
     enabled: activeSection === 'about',
   });
+  const logFiles = useQuery<{ items: LogFile[] }>({
+    queryKey: ['system-log-files'],
+    queryFn: async () => (await api.get('/system/logs/files')).data,
+    enabled: activeSection === 'logs' && canManageUsers,
+  });
+
+  const downloadLogFile = async (file: LogFile) => {
+    try {
+      const response = await api.get(`/system/logs/files/${encodeURIComponent(file.name)}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(response.data);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = file.name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      message.error(t('settings.logDownloadFailed', { defaultValue: 'Log download failed.' }));
+    }
+  };
 
   const savePreferences = useMutation({
     mutationFn: async (values: Record<string, string | number>) => (
@@ -341,6 +365,12 @@ export function SettingsPage() {
                 <span>{t('settings.userManagement')}</span>
               </button>
             ) : null}
+            {canManageUsers ? (
+              <button type="button" className={activeSection === 'logs' ? 'active' : ''} onClick={() => setActiveSection('logs')}>
+                <FileText size={18} />
+                <span>{t('settings.logs', { defaultValue: 'Logs' })}</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className={activeSection === 'security' ? 'active' : ''}
@@ -546,6 +576,29 @@ export function SettingsPage() {
                   {t('settings.logout')}
                 </Button>
               </div>
+            </section>
+          ) : null}
+
+          {activeSection === 'logs' && canManageUsers ? (
+            <section className="settings-section settings-logs">
+              <div className="settings-main-header">
+                <Typography.Title level={3}>{t('settings.logs', { defaultValue: 'Application logs' })}</Typography.Title>
+                <Typography.Text type="secondary">{t('settings.logsDescription', { defaultValue: 'Recent structured logs retained in the logs directory.' })}</Typography.Text>
+              </div>
+              <Table<LogFile>
+                rowKey="name"
+                loading={logFiles.isLoading}
+                dataSource={logFiles.data?.items || []}
+                locale={{ emptyText: <EmptyText /> }}
+                pagination={false}
+                columns={[
+                  { title: t('settings.logFileName', { defaultValue: 'Log file' }), dataIndex: 'name', ellipsis: true },
+                  { title: t('settings.logDate', { defaultValue: 'Date' }), dataIndex: 'date', width: 150 },
+                  { title: t('settings.logSize', { defaultValue: 'Size' }), dataIndex: 'size_bytes', width: 130, render: (value: number) => `${(value / 1024).toFixed(1)} KB` },
+                  { title: t('settings.logUpdated', { defaultValue: 'Updated' }), dataIndex: 'modified_at', width: 220, render: (value: number) => new Date(value * 1000).toLocaleString() },
+                  { title: t('settings.logDownload', { defaultValue: 'Download' }), key: 'download', width: 130, render: (_value: unknown, file: LogFile) => <Button icon={<Download size={15} />} onClick={() => void downloadLogFile(file)}>{t('settings.logDownload', { defaultValue: 'Download' })}</Button> },
+                ]}
+              />
             </section>
           ) : null}
 

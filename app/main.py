@@ -31,6 +31,9 @@ from app.shared.logging import configure_logging
 from app.infrastructure.database.session import get_engine
 from app.application.workflow_listener import listen_workflow_outbox
 from app.api.v1.endpoints.workflow import router as workflow_router
+from app.api.v1.endpoints.retail_orders import router as retail_orders_router
+from app.api.v1.endpoints.icd_codes import router as icd_codes_router
+from app.api.v1.endpoints.system_logs import router as system_logs_router
 
 logger = logging.getLogger(__name__)
 configure_logging()
@@ -97,6 +100,9 @@ app.include_router(inventory_router, prefix="/api/v1")
 app.include_router(operations_router, prefix="/api/v1")
 app.include_router(backgrounds_router, prefix="/api/v1")
 app.include_router(workflow_router, prefix="/api/v1")
+app.include_router(retail_orders_router, prefix="/api/v1")
+app.include_router(icd_codes_router, prefix="/api/v1")
+app.include_router(system_logs_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["system"])

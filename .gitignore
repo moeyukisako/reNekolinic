@@ -32,3 +32,8 @@ guideline.md
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+*.tsbuildinfo
+frontend/public/purchase-attachments/*
+!frontend/public/purchase-attachments/.gitkeep
+frontend/public/backgrounds/*
+!frontend/public/backgrounds/default.png

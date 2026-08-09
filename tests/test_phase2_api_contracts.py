@@ -3,6 +3,8 @@ import pytest
 
 from app.api.schemas.auth_schemas import UserCreateRequest, UserPermissionsUpdateRequest
 from app.api.schemas.inventory_schemas import DrugCreateRequest, InventoryBatchCreateRequest
+from app.api.schemas.prescription_schemas import PrescriptionCreateRequest, PrescriptionItemCreateRequest
+from app.api.schemas.patient_schemas import MedicalRecordCreateRequest
 from app.domain.access import (
     PERM_AUDIT_READ,
     PERM_DRUG_DISPENSE,
@@ -65,3 +67,22 @@ def test_inventory_schemas_validate_required_fields():
     assert batch.quantity_min_unit if hasattr(batch, "quantity_min_unit") else batch.batch_number == "B-1"
     with pytest.raises(ValidationError):
         DrugCreateRequest(generic_name="", manufacturer_name="Acme", dosage_form="CAPSULE", package_unit="BOX", min_unit="CAPSULE", package_size=0, specification="250mg")
+
+
+def test_prescription_rejects_duplicate_drug_rows_and_medical_record_defaults_allergy():
+    drug_id = "019fd000-0000-7000-8000-000000000001"
+    with pytest.raises(ValidationError):
+        PrescriptionCreateRequest(
+            prescription_no="RX-DUPLICATE",
+            patient_id="019fd000-0000-7000-8000-000000000002",
+            items=[
+                PrescriptionItemCreateRequest(drug_id=drug_id, quantity_min_unit=1),
+                PrescriptionItemCreateRequest(drug_id=drug_id, quantity_min_unit=2),
+            ],
+        )
+    record = MedicalRecordCreateRequest(
+        chief_complaint="Cough",
+        diagnoses=[{"icd_code": "J00.000", "disease_name": "Acute nasopharyngitis", "description": "Cold"}],
+        medical_advice="Rest",
+    )
+    assert record.allergy_history == "无已知过敏史"

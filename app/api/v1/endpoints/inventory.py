@@ -2,13 +2,13 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_database_session, require_permission
-from app.api.schemas.inventory_schemas import DrugCreateRequest, DrugResponse, DrugRetailPriceUpdateRequest, InventoryAdjustmentRequest, InventoryAdjustmentResponse, InventoryAdjustmentReversalRequest, InventoryBatchCreateRequest, InventoryBatchResponse, InventoryTransactionResponse
-from app.api.schemas.operations_schemas import InventoryOverviewItem
+from app.api.schemas.inventory_schemas import DrugClassificationUpdateRequest, DrugCreateRequest, DrugResponse, DrugRetailPriceUpdateRequest, InventoryAdjustmentRequest, InventoryAdjustmentResponse, InventoryAdjustmentReversalRequest, InventoryBatchCreateRequest, InventoryBatchResponse, InventoryTransactionResponse
+from app.api.schemas.operations_schemas import InventoryDrugSummary, InventoryOverviewItem
 from app.api.schemas.pagination_schemas import PageResponse
 from app.domain.exceptions import DuplicateDrugSkuError, InvalidRequestError, ResourceNotFoundError
 from app.domain.access import PERM_DRUG_PRICE_UPDATE, PERM_INVENTORY_ADJUSTMENT_CREATE, PERM_INVENTORY_ADJUSTMENT_REVERSE, PERM_INVENTORY_READ, PERM_SYSTEM_CONFIG
@@ -79,6 +79,23 @@ def update_drug_retail_price(
     return {"drug_id": drug_id, "retail_price": payload.retail_price}
 
 
+@router.patch("/drugs/{drug_id}/classification", response_model=DrugResponse)
+def update_drug_classification(
+    drug_id: UUID,
+    payload: DrugClassificationUpdateRequest,
+    session: Session = Depends(get_database_session),
+    _operator=Depends(require_permission(PERM_SYSTEM_CONFIG)),
+) -> Drug:
+    drug = session.scalar(select(Drug).where(Drug.id == drug_id).with_for_update())
+    if drug is None:
+        raise ResourceNotFoundError("Drug does not exist.")
+    drug.dispensing_category = payload.dispensing_category
+    drug.reimbursement_category = payload.reimbursement_category
+    session.commit()
+    session.refresh(drug)
+    return drug
+
+
 @router.get("/transactions", response_model=PageResponse[InventoryTransactionResponse])
 def list_inventory_transactions(batch_id: UUID | None = None, transaction_type: str | None = Query(default=None, max_length=20), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> PageResponse[InventoryTransactionResponse]:
     query = select(InventoryTransaction).order_by(InventoryTransaction.occurred_at.desc(), InventoryTransaction.id.desc())
@@ -107,6 +124,47 @@ def inventory_overview(drug_id: UUID | None = None, expiring_before: date | None
     rows = session.execute(ordered.offset((page - 1) * page_size).limit(page_size)).all()
     items = [{"drug_id": drug.id, "generic_name": drug.generic_name, "product_name": drug.product_name, "batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "available_quantity_min": batch.available_quantity_min, "reserved_quantity_min": batch.reserved_quantity_min or 0, "sellable_quantity_min": batch.available_quantity_min - (batch.reserved_quantity_min or 0), "purchase_price": batch.purchase_price, "retail_price": drug.retail_price} for drug, batch in rows]
     return PageResponse(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/drug-summary", response_model=PageResponse[InventoryDrugSummary])
+def inventory_drug_summary(
+    drug_id: UUID | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=100),
+    session: Session = Depends(get_database_session),
+    _operator=Depends(require_permission(PERM_INVENTORY_READ)),
+) -> PageResponse[InventoryDrugSummary]:
+    sellable_expr = case(
+        (
+            and_(
+                InventoryBatch.expire_date >= func.current_date(),
+                (InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0)) > 0,
+            ),
+            InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0),
+        ),
+        else_=0,
+    )
+    query = (
+        select(
+            Drug.id.label("drug_id"),
+            Drug.generic_name,
+            Drug.product_name,
+            func.coalesce(func.sum(sellable_expr), 0).label("sellable_quantity_min"),
+            func.coalesce(func.sum(InventoryBatch.available_quantity_min), 0).label("available_quantity_min"),
+            func.coalesce(func.sum(InventoryBatch.reserved_quantity_min), 0).label("reserved_quantity_min"),
+            func.count(InventoryBatch.id).label("batch_count"),
+        )
+        .select_from(Drug)
+        .outerjoin(InventoryBatch, InventoryBatch.drug_id == Drug.id)
+        .where(Drug.is_active.is_(True))
+        .group_by(Drug.id, Drug.generic_name, Drug.product_name)
+        .order_by(Drug.generic_name, Drug.id)
+    )
+    if drug_id is not None:
+        query = query.where(Drug.id == drug_id)
+    total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
+    rows = session.execute(query.offset((page - 1) * page_size).limit(page_size)).mappings().all()
+    return PageResponse(items=[dict(row) for row in rows], total=total, page=page, page_size=page_size)
 
 
 @router.get("/expiring", response_model=PageResponse[InventoryOverviewItem])

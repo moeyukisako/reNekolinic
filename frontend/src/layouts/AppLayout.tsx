@@ -5,6 +5,7 @@ import { Badge, Button, Drawer, Layout, Menu, Popover, Space, theme as antTheme 
 import {
   Bell,
   ClipboardList,
+  ShoppingBag,
   CreditCard,
   Database,
   Menu as MenuIcon,
@@ -27,6 +28,7 @@ const menu = [
   { key: '/', labelKey: 'nav.dashboard', icon: <Database size={18} /> },
   { key: '/patients', labelKey: 'nav.patients', icon: <Users size={18} />, permission: 'patient:read' },
   { key: '/prescriptions', labelKey: 'nav.prescriptions', icon: <ClipboardList size={18} />, permission: 'prescription:read' },
+  { key: '/retail', labelKey: 'nav.retail', icon: <ShoppingBag size={18} />, permission: 'retail_order:read' },
   { key: '/pharmacy', labelKey: 'nav.pharmacy', icon: <Package size={18} />, permission: 'drug:dispense' },
   { key: '/payments', labelKey: 'nav.payments', icon: <CreditCard size={18} />, permission: 'payment:read' },
   { key: '/purchases', labelKey: 'nav.purchases', icon: <ShoppingCart size={18} />, permission: 'purchase:read' },

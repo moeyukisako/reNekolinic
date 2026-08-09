@@ -30,8 +30,11 @@ def _context(session: Session, task: WorkflowTask) -> dict:
     if task.aggregate_type == "prescription":
         row = session.execute(select(Prescription.prescription_no, Patient.name).join(Patient, Patient.id == Prescription.patient_id).where(Prescription.id == task.aggregate_id)).first()
         return {"prescription_no": row[0], "patient_name": row[1]} if row else {}
+    if task.aggregate_type == "retail_order":
+        row = session.execute(select(Prescription.prescription_no).where(Prescription.id == task.aggregate_id, Prescription.order_type == "RETAIL")).first()
+        return {"retail_order_no": row[0]} if row else {}
     if task.aggregate_type == "payment":
-        row = session.execute(select(PaymentOrder.order_no, PaymentOrder.prescription_id, Prescription.prescription_no, Patient.name).join(Prescription, Prescription.id == PaymentOrder.prescription_id).join(Patient, Patient.id == Prescription.patient_id).where(PaymentOrder.id == task.aggregate_id)).first()
+        row = session.execute(select(PaymentOrder.order_no, PaymentOrder.prescription_id, Prescription.prescription_no, Patient.name).join(Prescription, Prescription.id == PaymentOrder.prescription_id).outerjoin(Patient, Patient.id == Prescription.patient_id).where(PaymentOrder.id == task.aggregate_id)).first()
         return {"order_no": row[0], "prescription_id": str(row[1]), "prescription_no": row[2], "patient_name": row[3]} if row else {}
     if task.aggregate_type == "refund":
         row = session.execute(select(PaymentRefundOrder.refund_no, PaymentRefundOrder.prescription_id, PaymentRefundOrder.original_payment_id, Prescription.prescription_no, Patient.name).join(Prescription, Prescription.id == PaymentRefundOrder.prescription_id).join(Patient, Patient.id == Prescription.patient_id).where(PaymentRefundOrder.id == task.aggregate_id)).first()

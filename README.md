@@ -16,7 +16,7 @@ Nekolinic 是面向小型诊所的临床、药房与运营一体化工作台。�
 - 中文、英文和日文 `ja-JP` 界面；
 - 浅色蓝绿色主题、深色洋红主题和按用户隔离的显示偏好；
 - 背景图片上传、图库、轮换、模糊与动态遮罩；
-- 单一 PostgreSQL baseline，适合当前尚未部署的开发环境。
+- PostgreSQL 单一 baseline 包含当前完整开发 schema，正式发布后再从新的迁移版本维护变更。
 
 ## 技术栈
 
@@ -67,6 +67,9 @@ reNekolinic/
 ├── migrations/
 │   └── alembic/versions/
 │       └── 0001_initial_baseline.py
+├── scripts/
+│   └── import_icd10.py
+├── logs/                         # 本地运行日志，不提交
 ├── tests/
 ├── create_admin.py           # 创建或重置开发管理员
 ├── alembic.ini
@@ -120,13 +123,13 @@ NEKOLINIC_RELEASE_URL=https://github.com/moeyukisako/reNekolinic/releases
 
 ## 初始化开发数据库
 
-当前开发环境使用单一 baseline。由于项目尚未部署，数据库可以直接重建：
+当前开发环境以唯一的 `0001_initial_baseline.py` 为基线：
 
 ```cmd
 python -m alembic upgrade head
 ```
 
-如果数据库是全新的，`0001_initial_baseline.py` 会创建完整 schema、索引、审计触发器和 PostgreSQL 扩展。
+如果数据库是全新的，Alembic 执行 baseline 即会创建完整 schema、索引、审计触发器和 PostgreSQL 扩展。
 
 如果需要清空当前开发数据库，可以只重置 `public` schema：
 
@@ -263,6 +266,7 @@ operator = Depends(require_permission(PERM_INVENTORY_READ))
 - 患者使用 UUIDv7；
 - 病历绑定患者，不单独作为顶层页面；
 - 病历按 `created_at` 和 UUIDv7 时间顺序展示；
+- 处方强绑定患者的最新病历，历史病历只读，不提供从历史病历开方的入口；
 - 患者合并采用软删除，原记录保留备查，不提供恢复接口；
 - 已删除患者不能继续查询或创建新的业务数据。
 
@@ -449,3 +453,16 @@ GET /api/v1/system/version
 - 不要修改已经发布的 Alembic baseline；
 - 不要把患者身份证号、电话、密码哈希写入外部日志或导出文件；
 - 部署前应重新审查 CORS、文件上传、反向代理、HTTPS、备份和数据库账号权限。
+### Current Development Baseline
+
+The development database is intentionally represented by one migration, `migrations/alembic/versions/0001_initial_baseline.py`. Incremental pre-release migration files are not retained; after a released deployment, future schema changes should start a new migration chain.
+
+ICD-10 master data is imported from the supplied workbook with:
+
+```cmd
+python scripts/import_icd10.py --file 202006071591510274566155.xlsx --version 2020
+```
+
+Use `--dry-run` first to inspect the SHA-256 and row count. The importer stores six-character and extension codes, disease names, pinyin search fields, and source version. Medical-record diagnoses must reference an imported code.
+
+Application diagnostics are written as UTF-8 JSONL files under `logs/`, one unified file per day (`NekolinicLogs-YYYY-MM-DD.log`). Administrators can view the available dated files and download them from Settings; INFO/WARNING/ERROR records share the same file, while audit history remains a separate immutable database concern.

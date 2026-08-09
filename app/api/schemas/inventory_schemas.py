@@ -19,6 +19,8 @@ class DrugCreateRequest(BaseModel):
     package_size: int = Field(gt=0)
     specification: str = Field(min_length=1, max_length=100)
     retail_price: Decimal = Field(default=Decimal("0"), ge=0)
+    dispensing_category: str = Field(default="OTC-GREEN", pattern=r"^(OTC-GREEN|OTC-RED|RX|RX-SPIRIT-1|RX-SPIRIT-2)$")
+    reimbursement_category: str = Field(default="CLASS_C", pattern=r"^(CLASS_A|CLASS_B|CLASS_C)$")
 
 
 class DrugResponse(DrugCreateRequest):
@@ -43,6 +45,11 @@ class InventoryBatchResponse(InventoryBatchCreateRequest):
 
 class DrugRetailPriceUpdateRequest(BaseModel):
     retail_price: Decimal = Field(ge=0)
+
+
+class DrugClassificationUpdateRequest(BaseModel):
+    dispensing_category: str = Field(pattern=r"^(OTC-GREEN|OTC-RED|RX|RX-SPIRIT-1|RX-SPIRIT-2)$")
+    reimbursement_category: str = Field(pattern=r"^(CLASS_A|CLASS_B|CLASS_C)$")
 
 
 class InventoryAdjustmentItem(BaseModel):

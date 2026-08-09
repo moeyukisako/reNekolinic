@@ -1758,3 +1758,21 @@ html[data-theme='dark'] .login-form label {
 .workflow-task.overdue { border-inline-start-color: #d4380d; }
 .workflow-target-row > td { background: color-mix(in srgb, var(--accent, #24b7b2) 12%, transparent) !important; }
 .inventory-row-expiring > td:first-child { box-shadow: inset 3px 0 0 #d89614; }
+.diagnosis-editor-row {
+  display: grid;
+  grid-template-columns: auto minmax(240px, 0.85fr) minmax(280px, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  margin-bottom: 10px;
+}
+
+.diagnosis-editor-row > .ant-form-item {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.diagnosis-editor-row .diagnosis-description,
+.diagnosis-editor-row .diagnosis-description .ant-form-item-control {
+  min-width: 0;
+  width: 100%;
+}

@@ -65,3 +65,12 @@ def require_permission(permission: str):
             raise PermissionDeniedError(f"Permission '{permission}' is required for this operation.")
         return user
     return dependency
+
+
+def require_any_permission(*permissions: str):
+    """Authorize a route when the current user has at least one permission point."""
+    def dependency(user: User = Depends(get_current_user)) -> User:
+        if not any(has_permission(user.role, permission, user.permission_overrides) for permission in permissions):
+            raise PermissionDeniedError(f"One of permissions {permissions!r} is required for this operation.")
+        return user
+    return dependency

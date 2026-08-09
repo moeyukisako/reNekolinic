@@ -13,7 +13,7 @@ from app.api.schemas.return_schemas import PaymentRefundOrderResponse
 from app.api.schemas.pagination_schemas import PageResponse
 from app.domain.prescriptions import PrescriptionStatus
 from app.domain.access import PERM_PAYMENT_CREATE, PERM_PAYMENT_READ
-from app.infrastructure.database.models import PaymentOrder, PaymentRefundOrder, Prescription, User
+from app.infrastructure.database.models import Patient, PaymentOrder, PaymentRefundOrder, Prescription, User
 from app.application.workflow_service import create_task, notify_event, record_event, resolve_tasks_for_aggregate
 from app.domain.exceptions import DuplicatePaymentOrderError, InvalidRequestError, InvalidStateTransitionError, ResourceNotFoundError
 
@@ -23,7 +23,15 @@ payment_orders_router = APIRouter(prefix="/payments", tags=["payments"])
 
 def _payment_response(session: Session, order: PaymentOrder) -> dict:
     operator_name = session.scalar(select(User.real_name).where(User.id == order.operator_id))
-    return {**PaymentResponse.model_validate(order).model_dump(), "operator_name": operator_name}
+    prescription = session.get(Prescription, order.prescription_id)
+    patient_name = session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id)) if prescription and prescription.patient_id else None
+    return {
+        **PaymentResponse.model_validate(order).model_dump(),
+        "operator_name": operator_name,
+        "order_type": prescription.order_type if prescription else "PRESCRIPTION",
+        "prescription_no": prescription.prescription_no if prescription else None,
+        "patient_name": patient_name,
+    }
 
 
 @payment_orders_router.get("", response_model=PageResponse[PaymentResponse])
@@ -50,9 +58,7 @@ def list_payments(
         query = query.where(PaymentOrder.status == status_filter)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     items = list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
-    operator_ids = {item.operator_id for item in items}
-    operator_names = dict(session.execute(select(User.id, User.real_name).where(User.id.in_(operator_ids))).all()) if operator_ids else {}
-    return PageResponse(items=[{**PaymentResponse.model_validate(item).model_dump(), "operator_name": operator_names.get(item.operator_id)} for item in items], total=total, page=page, page_size=page_size)
+    return PageResponse(items=[_payment_response(session, item) for item in items], total=total, page=page, page_size=page_size)
 
 
 @payment_orders_router.get("/refunds", response_model=PageResponse[PaymentRefundOrderResponse])
@@ -117,7 +123,8 @@ def create_payment(prescription_id: UUID, payload: PaymentCreateRequest, session
     session.add(order)
     session.flush()
     event = record_event(session, event_type="payment.pending", aggregate_type="payment", aggregate_id=order.id, operator_id=current_operator.id, payload={"prescription_id": str(prescription_id), "amount": str(order.amount)}, dedupe_key=f"payment.pending:{order.id}")
-    resolve_tasks_for_aggregate(session, "prescription", prescription_id, task_types={"PAYMENT_REQUIRED"}, note="Payment order registered")
+    source_aggregate_type = "retail_order" if prescription.order_type == "RETAIL" else "prescription"
+    resolve_tasks_for_aggregate(session, source_aggregate_type, prescription_id, task_types={"PAYMENT_REQUIRED"}, note="Payment order registered")
     create_task(session, event, task_type="PAYMENT_CONFIRM_PENDING", audience_role="nurse", priority=70, dedupe_key=f"PAYMENT_CONFIRM:{order.id}")
     try:
         session.commit()
@@ -147,10 +154,12 @@ def confirm_payment(
     prescription.status = PrescriptionStatus.PAID.value
     event = record_event(session, event_type="payment.confirmed", aggregate_type="payment", aggregate_id=order.id, operator_id=current_operator.id, payload={"prescription_id": str(prescription.id)}, dedupe_key=f"payment.confirmed:{order.id}")
     resolve_tasks_for_aggregate(session, "payment", order.id, task_types={"PAYMENT_CONFIRM_PENDING"}, note="Payment confirmed")
-    dispense_event = record_event(session, event_type="prescription.paid", aggregate_type="prescription", aggregate_id=prescription.id, operator_id=current_operator.id, payload={"payment_id": str(order.id)}, dedupe_key=f"prescription.paid:{prescription.id}")
+    source_aggregate_type = "retail_order" if prescription.order_type == "RETAIL" else "prescription"
+    paid_event_type = "retail_order.paid" if source_aggregate_type == "retail_order" else "prescription.paid"
+    dispense_event = record_event(session, event_type=paid_event_type, aggregate_type=source_aggregate_type, aggregate_id=prescription.id, operator_id=current_operator.id, payload={"payment_id": str(order.id)}, dedupe_key=f"{paid_event_type}:{prescription.id}")
     create_task(session, dispense_event, task_type="DISPENSE_PENDING", audience_role="nurse", priority=80, dedupe_key=f"DISPENSE:{prescription.id}")
     notify_event(session, event, {"event_type": event.event_type, "aggregate_type": "payment", "aggregate_id": str(order.id)})
-    notify_event(session, dispense_event, {"event_type": dispense_event.event_type, "aggregate_type": "prescription", "aggregate_id": str(prescription.id)})
+    notify_event(session, dispense_event, {"event_type": dispense_event.event_type, "aggregate_type": source_aggregate_type, "aggregate_id": str(prescription.id)})
     session.commit()
     session.refresh(order)
     return _payment_response(session, order)

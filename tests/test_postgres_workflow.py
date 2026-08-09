@@ -62,6 +62,14 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert login.status_code == 200, login.text
         admin_tokens = login.json()
         admin_token = admin_tokens["access_token"]
+        system_logs = request("GET", "/api/v1/system/logs", admin_token, 200, params={"level": "all", "limit": 20}).json()
+        assert isinstance(system_logs["items"], list)
+        log_files = request("GET", "/api/v1/system/logs/files", admin_token, 200).json()
+        assert any(item["name"].startswith("NekolinicLogs-") for item in log_files["items"])
+        latest_log = log_files["items"][0]["name"]
+        log_download = client.get(f"/api/v1/system/logs/files/{latest_log}", headers=auth_headers(admin_token))
+        assert log_download.status_code == 200, log_download.text
+        assert log_download.headers["content-type"].startswith("text/plain")
 
         refresh = client.post(
             "/api/v1/auth/refresh",
@@ -124,13 +132,23 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             200,
             json={"phone": "13900000000"},
         )
-        request(
+        medical_record = request(
             "POST",
             f"/api/v1/patients/{patient_id}/medical-records",
             admin_token,
             201,
-            json={"diagnosis": "Workflow diagnosis", "details": {"source": "integration-test"}},
+            json={"chief_complaint": "Workflow cough", "diagnoses": [{"icd_code": "J00.000", "disease_name": "Acute nasopharyngitis", "description": "Workflow diagnosis"}], "medical_advice": "Workflow advice", "details": {"source": "integration-test"}},
+        ).json()
+        icd_results = request("GET", "/api/v1/icd-codes", admin_token, 200, params={"search": "J00", "limit": 20}).json()
+        assert len(icd_results) <= 20
+        assert icd_results[0]["code"] == "J00.000"
+        assert medical_record["diagnoses"][0]["disease_name"] == "Acute nasopharyngitis"
+        invalid_record = client.post(
+                f"/api/v1/patients/{patient_id}/medical-records",
+                headers=auth_headers(admin_token),
+                json={"chief_complaint": "Invalid ICD", "diagnoses": [{"icd_code": "Z99.999", "description": "Should fail"}], "medical_advice": "No"},
         )
+        assert invalid_record.status_code == 422
 
         drug = request(
             "POST",
@@ -156,6 +174,15 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             200,
             json={"retail_price": "2.00"},
         )
+        classified_drug = request(
+            "PATCH",
+            f"/api/v1/inventory/drugs/{drug_id}/classification",
+            admin_token,
+            200,
+            json={"dispensing_category": "OTC-RED", "reimbursement_category": "CLASS_B"},
+        ).json()
+        assert classified_drug["dispensing_category"] == "OTC-RED"
+        assert classified_drug["reimbursement_category"] == "CLASS_B"
         batch = request(
             "POST",
             f"/api/v1/inventory/drugs/{drug_id}/batches",
@@ -283,6 +310,20 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             },
         )
         confirmed = request("POST", f"/api/v1/prescriptions/{prescription_id}/confirm", doc_token, 200).json()
+        locked_edit = client.patch(
+            f"/api/v1/patients/{patient_id}/medical-records/{medical_record['id']}",
+            headers=auth_headers(doc_token),
+            json={"chief_complaint": "Changed after confirmation", "diagnoses": [{"icd_code": "J00.000", "disease_name": "Acute nasopharyngitis", "description": "Locked"}], "medical_advice": "Locked"},
+        )
+        assert locked_edit.status_code == 409
+        addendum = request(
+            "POST",
+            f"/api/v1/patients/{patient_id}/medical-records/{medical_record['id']}/addenda",
+            doc_token,
+            201,
+            json={"content": "Patient reports right-leg pain; the original left-leg entry was incorrect."},
+        ).json()
+        assert addendum["author_name"] == "Workflow Doctor"
         amount = str(Decimal(str(confirmed["total_amount"])))
         reserved_after_confirm = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()
         assert sum(item["reserved_quantity_min"] for item in reserved_after_confirm["items"]) == 6
@@ -500,7 +541,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             f"/api/v1/patients/{duplicate_id}/medical-records",
             admin_token,
             201,
-            json={"diagnosis": "Duplicate history"},
+            json={"chief_complaint": "Duplicate complaint", "diagnoses": [{"icd_code": "J00.000", "disease_name": "Acute nasopharyngitis", "description": "Duplicate history"}], "medical_advice": "Duplicate advice"},
         )
         duplicate_rx = request(
             "POST",
@@ -556,6 +597,65 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         # therefore contains only the portion assigned to it.
         assert -3 in deltas
         assert 2 in deltas
+        drug_summary = request(
+            "GET",
+            f"/api/v1/inventory/drug-summary?drug_id={drug_id}",
+            admin_token,
+            200,
+        ).json()
+        assert drug_summary["items"][0]["sellable_quantity_min"] >= 0
+
+        retail = request(
+            "POST",
+            "/api/v1/retail-orders",
+            admin_token,
+            201,
+            json={"items": [{"drug_id": drug_id, "quantity_min_unit": 1}]},
+        ).json()
+        assert retail["prescription_no"].startswith("RET-")
+        retail_id = retail["id"]
+        retail_detail = request("GET", f"/api/v1/retail-orders/{retail_id}", admin_token, 200).json()
+        retail_confirmed = request("POST", f"/api/v1/prescriptions/{retail_id}/confirm", admin_token, 200).json()
+        retail_payment = request(
+            "POST",
+            f"/api/v1/prescriptions/{retail_id}/payments",
+            admin_token,
+            201,
+            json={"amount": retail_confirmed["total_amount"], "channel": "CASH"},
+        ).json()
+        request("POST", f"/api/v1/payments/{retail_payment['id']}/confirm", admin_token, 200)
+        request(
+            "POST",
+            f"/api/v1/prescriptions/{retail_id}/dispense",
+            admin_token,
+            200,
+            headers={"Idempotency-Key": f"retail-{suffix}"},
+        )
+        retail_return = request(
+            "POST",
+            f"/api/v1/retail-orders/{retail_id}/returns",
+            admin_token,
+            201,
+            json={
+                "reason": "Retail customer return",
+                "items": [{"prescription_item_id": retail_detail["items"][0]["id"], "quantity_to_return": 1, "action": "RESTOCK"}],
+            },
+        ).json()
+        assert retail_return["patient_id"] is None
+        assert retail_return["refund_order"]["amount"] == "-2.0000"
+        request(
+            "PATCH",
+            f"/api/v1/inventory/drugs/{drug_id}/classification",
+            admin_token,
+            200,
+            json={"dispensing_category": "RX", "reimbursement_category": "CLASS_B"},
+        )
+        restricted_retail = client.post(
+            "/api/v1/retail-orders",
+            headers=auth_headers(admin_token),
+            json={"items": [{"drug_id": drug_id, "quantity_min_unit": 1}]},
+        )
+        assert restricted_retail.status_code == 422
         request(
             "PATCH",
             f"/api/v1/users/{doc['id']}/status",

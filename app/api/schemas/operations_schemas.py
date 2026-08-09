@@ -55,3 +55,13 @@ class InventoryOverviewItem(BaseModel):
     sellable_quantity_min: int
     purchase_price: Decimal
     retail_price: Decimal
+
+
+class InventoryDrugSummary(BaseModel):
+    drug_id: UUID
+    generic_name: str
+    product_name: str | None
+    sellable_quantity_min: int
+    available_quantity_min: int
+    reserved_quantity_min: int
+    batch_count: int

@@ -17,6 +17,7 @@ import { PurchasesPage } from './features/purchases/PurchasesPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { AuditPage } from './features/audit/AuditPage';
 import { EmptyText } from './shared/components/EmptyText';
+import { RetailPage } from './features/retail/RetailPage';
 import './styles.css';
 
 function AuthGate() {
@@ -71,5 +72,5 @@ export default function App() {
         },
       };
   const locale = language === 'zh-CN' ? zhCN : language === 'ja-JP' ? jaJP : enUS;
-  return <ConfigProvider locale={locale} componentSize="middle" renderEmpty={() => <EmptyText />} theme={themeConfig}><AntApp><BrowserRouter><Routes><Route path="/login" element={<LoginPage />} /><Route element={<AuthGate />}><Route path="/" element={<DashboardPage />} /><Route path="/patients" element={<PatientsPage />} /><Route path="/patients/:patientId" element={<PatientsPage />} /><Route path="/prescriptions" element={<PrescriptionsPage />} /><Route path="/prescriptions/:prescriptionId" element={<PrescriptionsPage />} /><Route path="/pharmacy" element={<PharmacyPage />} /><Route path="/payments" element={<PaymentsPage />} /><Route path="/payments/:paymentId" element={<PaymentsPage />} /><Route path="/purchases" element={<PurchasesPage />} /><Route path="/purchases/:purchaseId" element={<PurchasesPage />} /><Route path="/audit" element={<AuditPage />} /><Route path="/settings" element={<SettingsPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes></BrowserRouter></AntApp></ConfigProvider>;
+  return <ConfigProvider locale={locale} componentSize="middle" renderEmpty={() => <EmptyText />} theme={themeConfig}><AntApp><BrowserRouter><Routes><Route path="/login" element={<LoginPage />} /><Route element={<AuthGate />}><Route path="/" element={<DashboardPage />} /><Route path="/patients" element={<PatientsPage />} /><Route path="/patients/:patientId" element={<PatientsPage />} /><Route path="/prescriptions" element={<PrescriptionsPage />} /><Route path="/prescriptions/:prescriptionId" element={<PrescriptionsPage />} /><Route path="/pharmacy" element={<PharmacyPage />} /><Route path="/retail" element={<RetailPage />} /><Route path="/retail/:orderId" element={<RetailPage />} /><Route path="/payments" element={<PaymentsPage />} /><Route path="/payments/:paymentId" element={<PaymentsPage />} /><Route path="/purchases" element={<PurchasesPage />} /><Route path="/purchases/:purchaseId" element={<PurchasesPage />} /><Route path="/audit" element={<AuditPage />} /><Route path="/settings" element={<SettingsPage />} /></Route><Route path="*" element={<Navigate to="/" replace />} /></Routes></BrowserRouter></AntApp></ConfigProvider>;
 }

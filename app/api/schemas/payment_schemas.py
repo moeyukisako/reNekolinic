@@ -25,6 +25,9 @@ class PaymentResponse(BaseModel):
     paid_at: datetime | None
     operator_id: UUID
     operator_name: str | None = None
+    order_type: str = "PRESCRIPTION"
+    prescription_no: str | None = None
+    patient_name: str | None = None
     created_at: datetime
 
 
