@@ -12,7 +12,7 @@ PERM_PRESCRIPTION_CREATE = "prescription:create"  # Create prescription
 PERM_PRESCRIPTION_CANCEL = "prescription:cancel"  # Cancel prescription
 PERM_DRUG_DISPENSE = "drug:dispense"  # Dispense drugs
 PERM_PAYMENT_READ = "payment:read"  # Read payment details
-PERM_PAYMENT_CREATE = "payment:create"  # Create payment
+PERM_PAYMENT_CREATE = "payment:create"  # Create/confirm payments and confirm/reject refunds
 PERM_PURCHASE_READ = "purchase:read"  # Read purchase details
 PERM_PURCHASE_RECEIVE = "purchase:receive"  # Receive stock
 PERM_PURCHASE_RETURN = "purchase:return"  # Return stock to supplier
@@ -24,7 +24,7 @@ PERM_PATIENT_MERGE = "patient:merge"
 PERM_MEDICAL_RECORD_READ = "medical_record:read"
 PERM_MEDICAL_RECORD_CREATE = "medical_record:create"
 PERM_MEDICAL_RECORD_UPDATE = "medical_record:update"  # Edit unlocked medical records and add addenda
-PERM_PRESCRIPTION_READ = "prescription:read"
+PERM_PRESCRIPTION_READ = "prescription:read"  # GET /prescriptions and /prescriptions/{id}; full prescription scope
 PERM_INVENTORY_READ = "inventory:read"
 PERM_DRUG_PRICE_UPDATE = "drug:price_update"
 PERM_PRESCRIPTION_RETURN = "prescription:return"  # Process patient medication returns/refunds
@@ -33,7 +33,7 @@ PERM_INVENTORY_ADJUSTMENT_CREATE = "inventory:adjustment_create"  # Create inven
 PERM_INVENTORY_ADJUSTMENT_REVERSE = "inventory:adjustment_reverse"  # Reverse an inventory adjustment
 PERM_AUDIT_READ = "audit:read"  # Read immutable audit history
 PERM_USER_MANAGE = "user:manage"  # Create, activate, and authorize users
-PERM_WORKFLOW_READ = "workflow:read"  # GET /workflow/tasks, /workflow/tasks/{id}, /workflow/stream
+PERM_WORKFLOW_READ = "workflow:read"  # GET /workflow/tasks, /workflow/tasks/{id}, /workflow/stream; full task scope
 PERM_WORKFLOW_CLAIM = "workflow:claim"  # POST /workflow/tasks/{id}/claim
 PERM_WORKFLOW_RESOLVE = "workflow:resolve"  # POST /workflow/tasks/{id}/resolve and /cancel
 PERM_RETAIL_ORDER_READ = "retail_order:read"  # Read retail orders and details.
@@ -140,7 +140,7 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_PRESCRIPTION_CANCEL: "Cancel draft and confirmed prescriptions.",
     PERM_DRUG_DISPENSE: "Dispense paid prescriptions.",
     PERM_PAYMENT_READ: "Read prescription payment details.",
-    PERM_PAYMENT_CREATE: "Create prescription payments.",
+    PERM_PAYMENT_CREATE: "Create and confirm payments, and confirm or reject pending refunds.",
     PERM_PURCHASE_READ: "Read purchase receipt details.",
     PERM_PURCHASE_RECEIVE: "Receive purchase stock.",
     PERM_PURCHASE_RETURN: "Return received stock to a supplier.",
@@ -152,16 +152,16 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_MEDICAL_RECORD_READ: "Read medical records for active patients.",
     PERM_MEDICAL_RECORD_CREATE: "Create medical records for active patients.",
     PERM_MEDICAL_RECORD_UPDATE: "Edit unlocked medical records and append addenda.",
-    PERM_PRESCRIPTION_READ: "Read prescriptions within the permitted data scope.",
+    PERM_PRESCRIPTION_READ: "Read all prescription records and details.",
     PERM_INVENTORY_READ: "Read drugs, batches, inventory balances, and transactions.",
     PERM_DRUG_PRICE_UPDATE: "Update one drug's retail price across all batches.",
     PERM_PRESCRIPTION_RETURN: "Process patient medication returns and refunds.",
-    PERM_INVENTORY_ADJUSTMENT_READ: "Read inventory adjustment history within the permitted scope.",
+    PERM_INVENTORY_ADJUSTMENT_READ: "Read all inventory adjustment history.",
     PERM_INVENTORY_ADJUSTMENT_CREATE: "Create inventory adjustments with a recorded reason.",
     PERM_INVENTORY_ADJUSTMENT_REVERSE: "Reverse an inventory adjustment with a reason.",
     PERM_AUDIT_READ: "Read and filter immutable audit history.",
     PERM_USER_MANAGE: "Create users and manage their status and permissions.",
-    PERM_WORKFLOW_READ: "Read current workflow tasks and subscribe to task updates.",
+    PERM_WORKFLOW_READ: "Read all current workflow tasks and subscribe to task updates.",
     PERM_WORKFLOW_CLAIM: "Atomically claim an open workflow task for the current operator.",
     PERM_WORKFLOW_RESOLVE: "Resolve or cancel a workflow task after its business action is complete.",
     PERM_RETAIL_ORDER_READ: "Read OTC retail orders.",

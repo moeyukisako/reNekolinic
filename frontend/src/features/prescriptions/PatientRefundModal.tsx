@@ -1,8 +1,9 @@
 import { useEffect, useMemo } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, List, Modal, Select, Tag, Typography } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
+import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 import { formatDate, formatMoney } from '../../shared/format';
 import { useNotifications } from '../../stores';
 

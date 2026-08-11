@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Collapse, Form, Input, List, Modal, Select, Tabs, Typography } from 'antd';
 import { Edit3, FilePlus2, FileText, Merge, Plus, Search, UserRound } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -13,6 +13,7 @@ import { EmptyText as Empty } from '../../shared/components/EmptyText';
 import { StatusTag } from '../../shared/components/PageIntro';
 import { MedicalRecordData, MedicalRecordEditor } from './MedicalRecordEditor';
 import { PrescriptionCreateModal } from '../prescriptions/PrescriptionCreateModal';
+import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 
 type PatientForm = { name: string; gender: string; phone?: string; id_card?: string };
 type PrescriptionSummary = { id: string; prescription_no: string; patient_name?: string | null; doctor_name?: string | null; status: string; payment_status?: string | null; total_amount: number; medical_record_id?: string | null };
@@ -20,7 +21,7 @@ type PrescriptionSummary = { id: string; prescription_no: string; patient_name?:
 export function PatientsPage() {
   const { t } = useTranslation();
   const { patientId } = useParams();
-  const navigateRoute = useNavigate();
+  const navigate = useNavigate();
   const client = useQueryClient();
   const notify = useNotifications((state) => state.push);
   const [search, setSearch] = useState('');
@@ -30,22 +31,10 @@ export function PatientsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [newRecordOpen, setNewRecordOpen] = useState(false);
-  const [dirtyEditors, setDirtyEditors] = useState<Record<string, boolean>>({});
-  const [pendingPatientPath, setPendingPatientPath] = useState<string | null>(null);
   const [prescriptionRecordId, setPrescriptionRecordId] = useState<string>();
   const [patientForm] = Form.useForm<PatientForm>();
   const [editForm] = Form.useForm<PatientForm>();
   const [mergeForm] = Form.useForm<{ duplicate_id: string }>();
-  useEffect(() => {
-    setDirtyEditors({});
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ patientId?: string; recordId?: string; dirty?: boolean }>).detail;
-      if (detail.patientId === patientId && detail.recordId) setDirtyEditors((current) => ({ ...current, [detail.recordId as string]: Boolean(detail.dirty) }));
-    };
-    window.addEventListener('nekolinic:record-dirty', handler);
-    return () => window.removeEventListener('nekolinic:record-dirty', handler);
-  }, [patientId]);
-  const recordEditorDirty = Object.values(dirtyEditors).some(Boolean);
   const patients = usePatients(search);
   const patient = useQuery({ queryKey: ['patient', patientId], queryFn: async () => (await api.get(`/patients/${patientId}`)).data, enabled: Boolean(patientId) });
   const records = useQuery<{ items: MedicalRecordData[] }>({ queryKey: ['patient-records', patientId], queryFn: async () => (await api.get(`/patients/${patientId}/medical-records`, { params: { page_size: 100 } })).data, enabled: Boolean(patientId) });
@@ -69,34 +58,16 @@ export function PatientsPage() {
   const recordItems = records.data?.items || [];
   const latestRecordId = recordItems[0]?.id;
   const patientPrescriptions = prescriptions.data?.items || [];
-  const requestPatientNavigation = (path: string) => {
-    if (!recordEditorDirty) { navigateRoute(path); return; }
-    setPendingPatientPath(path);
-    Modal.confirm({
-      title: t('patients.unsavedTitle', { defaultValue: 'Unsaved changes' }),
-      content: t('patients.unsavedMessage', { defaultValue: 'Unsaved changes will be lost. Continue?' }),
-      okButtonProps: { danger: true },
-      onOk: () => discardRecordEditor(path),
-      onCancel: () => setPendingPatientPath(null),
-    });
-  };
-  const navigate = (path: string) => {
-    if (path === '/patients' || path.startsWith('/patients/')) { requestPatientNavigation(path); return; }
-    navigateRoute(path);
-  };
-  const discardRecordEditor = (pathOverride?: string) => {
-    setNewRecordOpen(false);
-    setDirtyEditors({});
-    const path = pathOverride || pendingPatientPath;
-    setPendingPatientPath(null);
-    if (path) navigateRoute(path);
-  };
   const statusLabel = (item: PrescriptionSummary) => item.status === 'CONFIRMED' && item.payment_status === 'PENDING' ? t('prescriptions.pendingPayment') : t(`status.${item.status}`, { defaultValue: item.status });
   const duplicateOptions = sorted.filter((item: Patient) => item.id !== patientId).map((item: Patient) => ({ value: item.id, label: `${item.name} · ${item.phone || item.id_card || t('patients.noContactOption')}` }));
   const recordCollapseItems = recordItems.map((record) => {
     const linked = patientPrescriptions.filter((item) => item.medical_record_id === record.id);
     const label = <div className="record-collapse-title"><span>{record.diagnoses[0]?.disease_name || t('patients.visitRecord')} · {formatDate(record.created_at)}</span>{record.id === latestRecordId ? <Button size="small" type="text" icon={<FilePlus2 size={15} />} onClick={(event) => { event.stopPropagation(); setPrescriptionRecordId(record.id); }}>{t('patients.createPrescription')}</Button> : null}</div>;
-    return { key: record.id, label, children: <><MedicalRecordEditor patientId={patientId || ''} record={record} onSaved={() => void client.invalidateQueries({ queryKey: ['patient-records', patientId] })} /><div className="record-linked-prescriptions"><Typography.Title level={5}>{t('patients.prescriptions')}</Typography.Title>{linked.length ? <List size="small" dataSource={linked} renderItem={(item) => <List.Item onClick={() => navigate(`/prescriptions/${item.id}`)}><List.Item.Meta avatar={<FileText size={15} />} title={item.prescription_no} description={`${statusLabel(item)} · ${formatMoney(item.total_amount)}`} /><StatusTag value={item.status} /></List.Item>} /> : <Typography.Text type="secondary">{t('patients.noPrescriptions')}</Typography.Text>}</div></> };
+    const historical = record.id !== latestRecordId;
+    const readonlyRecord = historical
+      ? { ...record, is_locked: true, allows_addendum: false }
+      : record;
+    return { key: record.id, label, children: <><MedicalRecordEditor patientId={patientId || ''} record={readonlyRecord} onSaved={() => void client.invalidateQueries({ queryKey: ['patient-records', patientId] })} /><div className="record-linked-prescriptions"><Typography.Title level={5}>{t('patients.prescriptions')}</Typography.Title>{linked.length ? <List size="small" dataSource={linked} renderItem={(item) => <List.Item onClick={() => navigate(`/prescriptions/${item.id}`)}><List.Item.Meta avatar={<FileText size={15} />} title={item.prescription_no} description={`${statusLabel(item)} · ${formatMoney(item.total_amount)}`} /><StatusTag value={item.status} /></List.Item>} /> : <Typography.Text type="secondary">{t('patients.noPrescriptions')}</Typography.Text>}</div></> };
   });
   const sortOptions = [{ value: 'created_desc', label: t('patients.sortNewest') }, { value: 'created_asc', label: t('patients.sortOldest') }, { value: 'name_asc', label: t('patients.sortNameAsc') }, { value: 'name_desc', label: t('patients.sortNameDesc') }];
   const groupOptions = [{ value: 'none', label: t('patients.groupNone') }, { value: 'gender', label: t('patients.groupGender') }];

@@ -207,6 +207,16 @@ def _release_inventory_reservation(session: Session, prescription_id: UUID) -> N
         session.delete(reservation)
 
 
+def _assert_no_pending_refund(session: Session, prescription_id: UUID) -> None:
+    pending = session.scalar(
+        select(PaymentRefundOrder.id)
+        .where(PaymentRefundOrder.prescription_id == prescription_id, PaymentRefundOrder.status == "PENDING")
+        .with_for_update()
+    )
+    if pending is not None:
+        raise InvalidStateTransitionError("This order already has a refund awaiting confirmation.")
+
+
 @router.get("", response_model=PageResponse[PrescriptionDetailResponse])
 def list_prescriptions(search: str | None = Query(default=None, max_length=100), patient_id: UUID | None = None, status_filter: PrescriptionStatus | None = Query(default=None, alias="status"), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), user=Depends(require_permission(PERM_PRESCRIPTION_READ))) -> PageResponse[PrescriptionDetailResponse]:
     query = select(Prescription).where(Prescription.order_type == "PRESCRIPTION").order_by(Prescription.created_at.desc(), Prescription.id.desc())
@@ -221,8 +231,6 @@ def list_prescriptions(search: str | None = Query(default=None, max_length=100),
         query = query.where(Prescription.patient_id == patient_id)
     if status_filter is not None:
         query = query.where(Prescription.status == status_filter.value)
-    if user.role == "doc":
-        query = query.where(Prescription.doctor_id == user.id)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
     return PageResponse(items=_prescription_details(session, list(rows)), total=total, page=page, page_size=page_size)
@@ -231,7 +239,7 @@ def list_prescriptions(search: str | None = Query(default=None, max_length=100),
 @router.get("/{prescription_id}", response_model=PrescriptionDetailResponse)
 def get_prescription(prescription_id: UUID, session: Session = Depends(get_database_session), user=Depends(require_permission(PERM_PRESCRIPTION_READ))) -> PrescriptionDetailResponse:
     prescription = session.get(Prescription, prescription_id)
-    if prescription is None or (user.role == "doc" and prescription.doctor_id != user.id):
+    if prescription is None:
         raise ResourceNotFoundError("Prescription does not exist or is not accessible.")
     return _prescription_detail(session, prescription)
 
@@ -251,6 +259,8 @@ def create_prescription(request: Request, payload: PrescriptionCreateRequest, se
     if session.scalar(select(MedicalRecord.id).where(MedicalRecord.id == medical_record_id, MedicalRecord.patient_id == payload.patient_id)) is None:
         raise InvalidRequestError("A prescription must be linked to a medical record for this patient.")
     drug_ids = [item.drug_id for item in payload.items]
+    if len(drug_ids) != len(set(drug_ids)):
+        raise InvalidRequestError("Each drug may appear only once in an order.")
     drugs = {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_(drug_ids), Drug.is_active.is_(True))).all()}
     if len(drugs) != len(set(drug_ids)):
         raise ResourceNotFoundError("One or more drugs do not exist or are inactive.")
@@ -300,7 +310,10 @@ def update_prescription(request: Request, prescription_id: UUID, payload: Prescr
         raise ResourceNotFoundError("Prescription does not exist or is not accessible.")
     if prescription.status != PrescriptionStatus.DRAFT.value:
         raise InvalidStateTransitionError("Only draft prescriptions can be edited.")
-    drugs = {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_([item.drug_id for item in payload.items]), Drug.is_active.is_(True))).all()}
+    drug_ids = [item.drug_id for item in payload.items]
+    if len(drug_ids) != len(set(drug_ids)):
+        raise InvalidRequestError("Each drug may appear only once in an order.")
+    drugs = {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_(drug_ids), Drug.is_active.is_(True))).all()}
     if len(drugs) != len({item.drug_id for item in payload.items}):
         raise ResourceNotFoundError("One or more drugs do not exist or are inactive.")
     _assert_drug_stock(session, {drug_id: sum(item.quantity_min_unit for item in payload.items if item.drug_id == drug_id) for drug_id in {item.drug_id for item in payload.items}})
@@ -396,6 +409,7 @@ def refund_before_dispense(
     payment_order = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription_id).with_for_update())
     if payment_order is None or payment_order.status != "PAID":
         raise InvalidStateTransitionError("A completed payment order is required for a refund.")
+    _assert_no_pending_refund(session, prescription_id)
     existing_refund = session.scalar(
         select(PaymentRefundOrder)
         .where(
@@ -455,6 +469,7 @@ def return_prescription_medication(
     payment_order = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription_id).with_for_update())
     if payment_order is None or payment_order.status != "PAID":
         raise InvalidStateTransitionError("A paid payment order is required before processing a medication return.")
+    _assert_no_pending_refund(session, prescription_id)
     items = {
         item.id: item
         for item in session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription_id).order_by(PrescriptionItem.id).with_for_update()).all()
@@ -568,7 +583,7 @@ def list_patient_returns(
     user=Depends(require_permission(PERM_PRESCRIPTION_READ)),
 ) -> list[PatientReturnResponse]:
     prescription = session.get(Prescription, prescription_id)
-    if prescription is None or (user.role == "doc" and prescription.doctor_id != user.id):
+    if prescription is None:
         raise ResourceNotFoundError("Prescription does not exist or is not accessible.")
     rows = session.scalars(
         select(PatientReturn)

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Descriptions, Form, Input, InputNumber, List, Modal, Space, Table, Tooltip, Typography, Upload } from 'antd';
 import type { UploadFile } from 'antd';
 import { Copy, FileArchive, Search } from 'lucide-react';
@@ -11,6 +11,7 @@ import { ListToolbar } from '../../shared/components/ListToolbar';
 import { StatusTag } from '../../shared/components/PageIntro';
 import { copyText } from '../../shared/clipboard';
 import { EmptyText as Empty } from '../../shared/components/EmptyText';
+import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 
 type PurchaseItem = { id: string; drug_id: string; drug_name?: string | null; batch_id: string; batch_number?: string | null; quantity_min_unit: number; unit_price: number };
 type Attachment = { name: string; url: string; size?: number; content_type?: string | null };

@@ -21,6 +21,7 @@ router = APIRouter(prefix="/retail-orders", tags=["retail-orders"])
 @router.get("", response_model=PageResponse[PrescriptionDetailResponse])
 def list_retail_orders(
     search: str | None = Query(default=None, max_length=100),
+    status_filter: str | None = Query(default=None, alias="status", max_length=20),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     session: Session = Depends(get_database_session),
@@ -34,6 +35,8 @@ def list_retail_orders(
         except ValueError:
             search_uuid = None
         query = query.where((Prescription.prescription_no.ilike(pattern)) | ((Prescription.id == search_uuid) if search_uuid else False))
+    if status_filter:
+        query = query.where(Prescription.status == status_filter.upper())
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
     return PageResponse(items=_prescription_details(session, rows), total=total, page=page, page_size=page_size)

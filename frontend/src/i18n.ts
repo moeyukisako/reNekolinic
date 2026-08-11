@@ -698,15 +698,15 @@ i18n.addResourceBundle('ja-JP', 'translation', {
 }, true, true);
 
 i18n.addResourceBundle('zh-CN', 'translation', {
-  patients: { diagnoses: 'ICD诊断', primaryDiagnosis: '主诊断', secondaryDiagnosis: '次诊断', primaryDiagnosisHint: '第一条诊断固定为主诊断。', diseaseName: '疾病名称', diagnosisDescription: '诊断说明', addDiagnosis: '添加诊断', readOnlyRecord: '只读病历', editRecord: '编辑病历', newRecordEditor: '新建病历', recordUnlockedHint: '关联处方确认前可随时编辑；确认后病历将锁定。', addenda: '补充/修正记录', noAddenda: '暂无补充说明', addAddendum: '追加补充/修正', addendumContent: '补充/修正内容', addendumPlaceholder: '例如：患者实际右腿疼痛，原文误写为左腿。', addendumPrefix: '补充/修正', recordSaved: '病历已保存', recordSavedDetail: '病历内容已更新。', recordSaveFailed: '病历保存失败', recordSaveFailedDetail: '请检查必填项和ICD诊断快照。', addendumSaved: '补充说明已保存', addendumSavedDetail: '补充/修正已追加到只读病历。' },
+  patients: { diagnoses: 'ICD诊断', primaryDiagnosis: '主诊断', secondaryDiagnosis: '辅助诊断', primaryDiagnosisHint: '第一条诊断固定为主诊断，后续项目为辅助诊断。', diseaseName: '疾病名称', diagnosisDescription: '诊断说明', addDiagnosis: '添加辅助诊断', readOnlyRecord: '只读病历', editRecord: '编辑病历', newRecordEditor: '新建病历', recordUnlockedHint: '仅最新病历可编辑；关联处方确认后将锁定。', addenda: '补充/修正记录', noAddenda: '暂无补充说明', addAddendum: '追加补充/修正', addendumContent: '补充/修正内容', addendumPlaceholder: '例如：患者实际右腿疼痛，原文误写为左腿。', addendumPrefix: '补充/修正', recordSaved: '病历已保存', recordSavedDetail: '病历内容已更新。', recordSaveFailed: '病历保存失败', recordSaveFailedDetail: '请检查必填项和ICD诊断快照。', addendumSaved: '补充说明已保存', addendumSavedDetail: '补充/修正已追加到只读病历。' },
   pharmacy: { dispensingCategory: '药品限定标记', reimbursementCategory: '报销类别', classA: '甲类', classB: '乙类', classC: '丙类', editClassification: '编辑 {{name}} 的药品分类', classificationUpdated: '药品分类已更新', classificationUpdatedDetail: '限定标记和报销类别已保存。', classificationFailed: '药品分类更新失败', classificationFailedDetail: '请检查分类值和操作权限。' },
 }, true, true);
 i18n.addResourceBundle('en-US', 'translation', {
-  patients: { diagnoses: 'ICD diagnoses', primaryDiagnosis: 'Primary diagnosis', secondaryDiagnosis: 'Secondary diagnosis', primaryDiagnosisHint: 'The first diagnosis is always primary.', diseaseName: 'Disease name', diagnosisDescription: 'Description', addDiagnosis: 'Add diagnosis', readOnlyRecord: 'Read-only medical record', editRecord: 'Edit medical record', newRecordEditor: 'New medical record', recordUnlockedHint: 'Editable until a linked prescription is confirmed; confirmation locks the record.', addenda: 'Addenda', noAddenda: 'No addenda', addAddendum: 'Add supplement/correction', addendumContent: 'Supplement/correction', addendumPlaceholder: 'Example: The patient reported right-leg pain; left-leg was entered in error.', addendumPrefix: 'Supplement/correction', recordSaved: 'Medical record saved', recordSavedDetail: 'The medical record was updated.', recordSaveFailed: 'Medical record save failed', recordSaveFailedDetail: 'Check required fields and ICD snapshots.', addendumSaved: 'Addendum saved', addendumSavedDetail: 'The supplement/correction was appended to the read-only record.' },
+  patients: { diagnoses: 'ICD diagnoses', primaryDiagnosis: 'Primary diagnosis', secondaryDiagnosis: 'Auxiliary diagnosis', primaryDiagnosisHint: 'The first diagnosis is primary; later entries are auxiliary diagnoses.', diseaseName: 'Disease name', diagnosisDescription: 'Description', addDiagnosis: 'Add auxiliary diagnosis', readOnlyRecord: 'Read-only medical record', editRecord: 'Edit medical record', newRecordEditor: 'New medical record', recordUnlockedHint: 'Only the latest record is editable; confirming a linked prescription locks it.', addenda: 'Addenda', noAddenda: 'No addenda', addAddendum: 'Add supplement/correction', addendumContent: 'Supplement/correction', addendumPlaceholder: 'Example: The patient reported right-leg pain; left-leg was entered in error.', addendumPrefix: 'Supplement/correction', recordSaved: 'Medical record saved', recordSavedDetail: 'The medical record was updated.', recordSaveFailed: 'Medical record save failed', recordSaveFailedDetail: 'Check required fields and ICD snapshots.', addendumSaved: 'Addendum saved', addendumSavedDetail: 'The supplement/correction was appended to the read-only record.' },
   pharmacy: { dispensingCategory: 'Dispensing category', reimbursementCategory: 'Reimbursement category', classA: 'Class A', classB: 'Class B', classC: 'Class C', editClassification: 'Edit classification for {{name}}', classificationUpdated: 'Drug classification updated', classificationUpdatedDetail: 'The dispensing and reimbursement categories were saved.', classificationFailed: 'Classification update failed', classificationFailedDetail: 'Check the category values and permissions.' },
 }, true, true);
 i18n.addResourceBundle('ja-JP', 'translation', {
-  patients: { diagnoses: 'ICD診断', primaryDiagnosis: '主診断', secondaryDiagnosis: '副診断', primaryDiagnosisHint: '最初の診断が常に主診断です。', diseaseName: '病名', diagnosisDescription: '診断説明', addDiagnosis: '診断を追加', readOnlyRecord: '読み取り専用診療記録', editRecord: '診療記録を編集', newRecordEditor: '診療記録を作成', recordUnlockedHint: '関連処方が確認されるまで編集でき、確認後はロックされます。', addenda: '追記・訂正', noAddenda: '追記はありません', addAddendum: '追記・訂正を追加', addendumContent: '追記・訂正内容', addendumPlaceholder: '例：実際は右脚の痛みで、左脚という記載は誤りでした。', addendumPrefix: '追記・訂正', recordSaved: '診療記録を保存しました', recordSavedDetail: '内容を更新しました。', recordSaveFailed: '保存に失敗しました', recordSaveFailedDetail: '必須項目とICDスナップショットを確認してください。', addendumSaved: '追記を保存しました', addendumSavedDetail: '読み取り専用記録に追記・訂正を追加しました。' },
+  patients: { diagnoses: 'ICD診断', primaryDiagnosis: '主診断', secondaryDiagnosis: '補助診断', primaryDiagnosisHint: '最初の診断は主診断で、以降は補助診断です。', diseaseName: '病名', diagnosisDescription: '診断説明', addDiagnosis: '補助診断を追加', readOnlyRecord: '読み取り専用診療記録', editRecord: '診療記録を編集', newRecordEditor: '診療記録を作成', recordUnlockedHint: '最新の診療記録のみ編集でき、関連処方の確認後はロックされます。', addenda: '追記・訂正', noAddenda: '追記はありません', addAddendum: '追記・訂正を追加', addendumContent: '追記・訂正内容', addendumPlaceholder: '例：実際は右脚の痛みで、左脚という記載は誤りでした。', addendumPrefix: '追記・訂正', recordSaved: '診療記録を保存しました', recordSavedDetail: '内容を更新しました。', recordSaveFailed: '保存に失敗しました', recordSaveFailedDetail: '必須項目とICDスナップショットを確認してください。', addendumSaved: '追記を保存しました', addendumSavedDetail: '読み取り専用記録に追記・訂正を追加しました。' },
   pharmacy: { dispensingCategory: '医薬品区分', reimbursementCategory: '償還区分', classA: '甲類', classB: '乙類', classC: '丙類', editClassification: '{{name}} の医薬品区分を編集', classificationUpdated: '医薬品区分を更新しました', classificationUpdatedDetail: '医薬品区分と償還区分を保存しました。', classificationFailed: '区分の更新に失敗しました', classificationFailedDetail: '区分と権限を確認してください。' },
 }, true, true);
 
@@ -767,11 +767,13 @@ i18n.addResourceBundle('zh-CN', 'translation', {
     returnFailedDetail: '\u8bf7\u68c0\u67e5\u5904\u65b9\u72b6\u6001\u3001\u9000\u56de\u6570\u91cf\u548c\u539f\u59cb\u6279\u6b21',
     returnNoItems: '\u8bf7\u81f3\u5c11\u9009\u62e9\u4e00\u4e2a\u9000\u56de\u836f\u54c1',
     refundOrders: '\u9000\u8d39\u5355',
+    refundPending: '\u9000\u836f\u9000\u8d39\u672a\u5b8c\u6210',
   },
   pharmacy: {
     selectDrug: '\u9009\u62e9\u836f\u54c1',
     drugRequired: '\u8bf7\u9009\u62e9\u836f\u54c1',
     addReceiveItem: '\u6dfb\u52a0\u5165\u5e93\u836f\u54c1\u6216\u65b0\u6279\u6b21',
+    alerts: '\u5e93\u5b58\u9884\u8b66',
   },
   purchases: {
     returnStock: '\u9000\u56de\u4f9b\u5e94\u5546',
@@ -794,6 +796,10 @@ i18n.addResourceBundle('zh-CN', 'translation', {
     confirmRefund: '\u786e\u8ba4\u9000\u8d39',
     refundConfirmed: '\u9000\u8d39\u5df2\u786e\u8ba4',
     refundConfirmFailed: '\u9000\u8d39\u786e\u8ba4\u5931\u8d25',
+    rejectRefund: '\u62d2\u7edd\u9000\u8d39',
+    rejectionReason: '\u62d2\u7edd\u539f\u56e0',
+    refundRejected: '\u9000\u8d39\u5df2\u62d2\u7edd',
+    refundRejectFailed: '\u9000\u8d39\u62d2\u7edd\u5931\u8d25',
   },
 }, true, true);
 
@@ -824,11 +830,13 @@ i18n.addResourceBundle('en-US', 'translation', {
     returnFailedDetail: 'Check the prescription status, return quantity, and original batches.',
     returnNoItems: 'Select at least one medication to return.',
     refundOrders: 'Refund orders',
+    refundPending: 'Return and refund is awaiting confirmation.',
   },
   pharmacy: {
     selectDrug: 'Select drug',
     drugRequired: 'Select a drug',
     addReceiveItem: 'Add drug or new batch',
+    alerts: 'Stock alerts',
   },
   purchases: {
     returnStock: 'Return to supplier',
@@ -851,6 +859,10 @@ i18n.addResourceBundle('en-US', 'translation', {
     confirmRefund: 'Confirm refund',
     refundConfirmed: 'Refund confirmed',
     refundConfirmFailed: 'Refund confirmation failed',
+    rejectRefund: 'Reject refund',
+    rejectionReason: 'Rejection reason',
+    refundRejected: 'Refund rejected',
+    refundRejectFailed: 'Refund rejection failed',
   },
 }, true, true);
 
@@ -868,6 +880,7 @@ i18n.addResourceBundle('ja-JP', 'translation', {
   },
   pharmacy: {
     noBatchAllocation: 'バッチ割当なし', outOfStock: '在庫なし', adjustmentHistory: '在庫調整履歴', reverseAdjustment: '調整を取消',
+    alerts: '在庫アラート',
     reversalReason: '取消理由', adjustmentReversed: '在庫調整を取消しました', processExpired: '期限切れ処理', expired: '期限切れ', expiresToday: '本日期限切れ',
     expiresIn: '残り{{count}}日', expiredBy: '{{count}}日超過', batchAvailable: '現在庫 {{count}}', batchReserved: '予約在庫 {{count}}',
     batchSellable: '販売可能在庫 {{count}}', batchExpiry: '期限 {{date}}（{{days}}日）', selectDrug: '薬品を選択', drugRequired: '薬品を選択してください',
@@ -953,6 +966,11 @@ i18n.addResourceBundle('en-US', 'translation', {
 }, true, true);
 i18n.addResourceBundle('ja-JP', 'translation', {
   settings: { logsDescription: 'Nekolinicの構造化ログを日付ごとに保存します。', logFileName: 'ログファイル', logDate: '日付', logSize: 'サイズ', logUpdated: '更新日時', logDownload: 'ダウンロード', logDownloadFailed: 'ログのダウンロードに失敗しました。' },
+}, true, true);
+
+i18n.addResourceBundle('ja-JP', 'translation', {
+  prescriptions: { refundPending: '\u8fd4\u54c1\u30fb\u8fd4\u91d1\u306e\u78ba\u5b9a\u5f85\u3061\u3067\u3059' },
+  payments: { rejectRefund: '\u8fd4\u91d1\u3092\u62d2\u5426', rejectionReason: '\u62d2\u5426\u7406\u7531', refundRejected: '\u8fd4\u91d1\u3092\u62d2\u5426\u3057\u307e\u3057\u305f', refundRejectFailed: '\u8fd4\u91d1\u306e\u62d2\u5426\u306b\u5931\u6557\u3057\u307e\u3057\u305f' },
 }, true, true);
 
 export default i18n;

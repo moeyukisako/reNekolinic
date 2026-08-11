@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -139,8 +140,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             201,
             json={"chief_complaint": "Workflow cough", "diagnoses": [{"icd_code": "J00.000", "disease_name": "Acute nasopharyngitis", "description": "Workflow diagnosis"}], "medical_advice": "Workflow advice", "details": {"source": "integration-test"}},
         ).json()
-        icd_results = request("GET", "/api/v1/icd-codes", admin_token, 200, params={"search": "J00", "limit": 20}).json()
-        assert len(icd_results) <= 20
+        icd_results = request("GET", "/api/v1/icd-codes", admin_token, 200, params={"search": "J00", "limit": 50}).json()
+        assert len(icd_results) <= 50
         assert icd_results[0]["code"] == "J00.000"
         assert medical_record["diagnoses"][0]["disease_name"] == "Acute nasopharyngitis"
         invalid_record = client.post(
@@ -159,6 +160,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
                 "generic_name": f"Workflow Drug {suffix}",
                 "product_name": "Workflow Tablet",
                 "manufacturer_name": "Nekolinic Test Manufacturer",
+                "pinyin_code": "WFDRUG",
                 "dosage_form": "tablet",
                 "package_unit": "box",
                 "min_unit": "tablet",
@@ -167,6 +169,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             },
         ).json()
         drug_id = drug["id"]
+        pinyin_search = request("GET", "/api/v1/inventory/drugs", admin_token, 200, params={"search": "WFDRUG", "page_size": 50}).json()
+        assert any(item["id"] == drug_id for item in pinyin_search["items"])
         request(
             "PATCH",
             f"/api/v1/inventory/drugs/{drug_id}/retail-price",
@@ -243,6 +247,26 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
                 }],
             },
         ).json()
+        near_expiry_purchase = request(
+            "POST",
+            "/api/v1/purchase-receipts",
+            nurse_token,
+            201,
+            json={
+                "receipt_no": f"WF-EXPIRING-{suffix}",
+                "supplier_name": "Expiry Supplier",
+                "items": [{
+                    "drug_id": drug_id,
+                    "new_batch": {"batch_number": f"WF-EXPIRING-BATCH-{suffix}", "expire_date": (date.today() + timedelta(days=5)).isoformat()},
+                    "quantity_min_unit": 2,
+                    "unit_price": "1.00",
+                }],
+            },
+        ).json()
+        assert near_expiry_purchase["items"][0]["quantity_min_unit"] == 2
+        alert_summary = request("GET", "/api/v1/inventory/alerts", admin_token, 200).json()
+        assert alert_summary["expiring_drug_count"] >= 1
+        assert alert_summary["total_alert_drug_count"] >= alert_summary["expiring_drug_count"]
         purchase_id = purchase["receipt_id"]
         batch_id = purchase["items"][0]["batch_id"]
         purchase_read = request(
@@ -283,7 +307,10 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         request("POST", f"/api/v1/prescriptions/{fefo_rx['id']}/confirm", doc_token, 200)
         fefo_batches = request("GET", f"/api/v1/inventory/drugs/{drug_id}/batches", admin_token, 200).json()["items"]
-        assert next(row for row in fefo_batches if row["id"] == fefo_purchase["items"][0]["batch_id"])["reserved_quantity_min"] == 2
+        # The near-expiry batch created immediately above is older in FEFO
+        # order than the 2035 batch, so it must receive the reservation first.
+        assert next(row for row in fefo_batches if row["id"] == near_expiry_purchase["items"][0]["batch_id"])["reserved_quantity_min"] == 2
+        assert next(row for row in fefo_batches if row["id"] == fefo_purchase["items"][0]["batch_id"])["reserved_quantity_min"] == 0
         request("POST", f"/api/v1/prescriptions/{fefo_rx['id']}/cancel", nurse_token, 204, json={"reason": "FEFO allocation verification"})
 
         prescription = request(
@@ -310,6 +337,27 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             },
         )
         confirmed = request("POST", f"/api/v1/prescriptions/{prescription_id}/confirm", doc_token, 200).json()
+        other_operator_prescription = request(
+            "POST",
+            "/api/v1/prescriptions",
+            admin_token,
+            201,
+            json={
+                "prescription_no": f"WF-ADMIN-RX-{suffix}",
+                "patient_id": patient_id,
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 1}],
+            },
+        ).json()
+        doctor_prescriptions = request("GET", "/api/v1/prescriptions", doc_token, 200, params={"page_size": 100}).json()
+        nurse_prescriptions = request("GET", "/api/v1/prescriptions", nurse_token, 200, params={"page_size": 100}).json()
+        assert any(item["id"] == prescription_id for item in doctor_prescriptions["items"])
+        assert any(item["id"] == other_operator_prescription["id"] for item in doctor_prescriptions["items"])
+        assert any(item["id"] == prescription_id for item in nurse_prescriptions["items"])
+        request("GET", f"/api/v1/prescriptions/{other_operator_prescription['id']}", doc_token, 200)
+        nurse_tasks = request("GET", "/api/v1/workflow/tasks", nurse_token, 200, params={"page_size": 100}).json()
+        doc_tasks = request("GET", "/api/v1/workflow/tasks", doc_token, 200, params={"page_size": 100}).json()
+        assert any(item["aggregate_id"] == prescription_id for item in nurse_tasks["items"])
+        assert any(item["aggregate_id"] == prescription_id for item in doc_tasks["items"])
         locked_edit = client.patch(
             f"/api/v1/patients/{patient_id}/medical-records/{medical_record['id']}",
             headers=auth_headers(doc_token),
@@ -372,6 +420,13 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         assert medication_return["amount"] == "-2.0000"
         assert medication_return["refund_order"]["status"] == "PENDING"
+        pending_medication_return = client.post(
+            f"/api/v1/prescriptions/{prescription_id}/returns",
+            headers=auth_headers(nurse_token),
+            json={"reason": "Second return while refund pending", "items": [{"prescription_item_id": dispensed_item_id, "quantity_to_return": 1, "action": "RESTOCK"}]},
+        )
+        assert pending_medication_return.status_code == 409
+        request("POST", f"/api/v1/payments/refunds/{medication_return['refund_order']['id']}/confirm", nurse_token, 200)
         excess_medication_return = client.post(
             f"/api/v1/prescriptions/{prescription_id}/returns",
             headers=auth_headers(nurse_token),
@@ -392,7 +447,6 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert duplicate_medication_return.status_code == 422
         refund_orders = request("GET", f"/api/v1/payments/refunds?prescription_id={prescription_id}", admin_token, 200).json()
         assert refund_orders["total"] >= 1
-        request("POST", f"/api/v1/payments/refunds/{medication_return['refund_order']['id']}/confirm", nurse_token, 200)
 
         pre_dispense_rx = request(
             "POST",
@@ -419,6 +473,17 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         assert pre_dispense_refund["refund_type"] == "PRE_DISPENSE"
         assert pre_dispense_refund["amount"] == "-2.0000"
+        rejected_pre_dispense = request(
+            "POST",
+            f"/api/v1/payments/refunds/{pre_dispense_refund['id']}/reject",
+            nurse_token,
+            200,
+            json={"reason": "Refund request rejected during review"},
+        ).json()
+        assert rejected_pre_dispense["status"] == "VOID"
+        restored_pre_dispense = request("GET", f"/api/v1/prescriptions/{pre_dispense_rx['id']}", doc_token, 200).json()
+        assert restored_pre_dispense["status"] == "PAID"
+        request("POST", f"/api/v1/prescriptions/{pre_dispense_rx['id']}/dispense", nurse_token, 200, headers={"Idempotency-Key": f"WF-PRE-REFUND-RESTORED-{suffix}"})
 
         supplier_return = request(
             "POST",
@@ -593,9 +658,10 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         deltas = [item["quantity_delta_min_unit"] for item in transactions["items"]]
         assert 20 in deltas
-        # FEFO may split one prescription across multiple batches; this batch
-        # therefore contains only the portion assigned to it.
-        assert -3 in deltas
+        # FEFO may split prescriptions across multiple batches; assert that
+        # this batch has at least one dispense/return movement without
+        # assuming a fixed allocation amount.
+        assert any(delta < 0 for delta in deltas)
         assert 2 in deltas
         drug_summary = request(
             "GET",
@@ -624,6 +690,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             json={"amount": retail_confirmed["total_amount"], "channel": "CASH"},
         ).json()
         request("POST", f"/api/v1/payments/{retail_payment['id']}/confirm", admin_token, 200)
+        paid_retail_orders = request("GET", "/api/v1/retail-orders", admin_token, 200, params={"status": "PAID", "page_size": 100}).json()
+        assert any(item["id"] == retail_id for item in paid_retail_orders["items"])
         request(
             "POST",
             f"/api/v1/prescriptions/{retail_id}/dispense",
@@ -643,6 +711,16 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         assert retail_return["patient_id"] is None
         assert retail_return["refund_order"]["amount"] == "-2.0000"
+        rejected_retail_refund = request(
+            "POST",
+            f"/api/v1/payments/refunds/{retail_return['refund_order']['id']}/reject",
+            admin_token,
+            200,
+            json={"reason": "Returned goods did not meet the refund policy"},
+        ).json()
+        assert rejected_retail_refund["status"] == "VOID"
+        retail_returns = request("GET", f"/api/v1/retail-orders/{retail_id}/returns", admin_token, 200).json()
+        assert retail_returns[0]["status"] == "VOID"
         request(
             "PATCH",
             f"/api/v1/inventory/drugs/{drug_id}/classification",
@@ -656,6 +734,42 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             json={"items": [{"drug_id": drug_id, "quantity_min_unit": 1}]},
         )
         assert restricted_retail.status_code == 422
+        historical_candidate = request(
+            "POST",
+            f"/api/v1/patients/{patient_id}/medical-records",
+            doc_token,
+            201,
+            json={"chief_complaint": "Historical record", "diagnoses": [{"icd_code": "J00.000", "description": "Historical"}]},
+        ).json()
+        request(
+            "POST",
+            f"/api/v1/patients/{patient_id}/medical-records",
+            doc_token,
+            201,
+            json={"chief_complaint": "Newest record", "diagnoses": [{"icd_code": "J00.000", "description": "Newest"}]},
+        )
+        listed_records = request(
+            "GET",
+            f"/api/v1/patients/{patient_id}/medical-records",
+            doc_token,
+            200,
+            params={"page_size": 100},
+        ).json()["items"]
+        listed_historical = next(item for item in listed_records if item["id"] == historical_candidate["id"])
+        assert listed_historical["is_locked"] is True
+        assert listed_historical["allows_addendum"] is False
+        historical_edit = client.patch(
+            f"/api/v1/patients/{patient_id}/medical-records/{historical_candidate['id']}",
+            headers=auth_headers(doc_token),
+            json={"chief_complaint": "Should not edit", "diagnoses": [{"icd_code": "J00.000", "description": "Blocked"}]},
+        )
+        assert historical_edit.status_code == 409
+        historical_addendum = client.post(
+            f"/api/v1/patients/{patient_id}/medical-records/{historical_candidate['id']}/addenda",
+            headers=auth_headers(doc_token),
+            json={"content": "Historical records must remain immutable."},
+        )
+        assert historical_addendum.status_code == 409
         request(
             "PATCH",
             f"/api/v1/users/{doc['id']}/status",

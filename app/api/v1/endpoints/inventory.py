@@ -2,13 +2,13 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_database_session, require_permission
 from app.api.schemas.inventory_schemas import DrugClassificationUpdateRequest, DrugCreateRequest, DrugResponse, DrugRetailPriceUpdateRequest, InventoryAdjustmentRequest, InventoryAdjustmentResponse, InventoryAdjustmentReversalRequest, InventoryBatchCreateRequest, InventoryBatchResponse, InventoryTransactionResponse
-from app.api.schemas.operations_schemas import InventoryDrugSummary, InventoryOverviewItem
+from app.api.schemas.operations_schemas import InventoryAlertSummary, InventoryDrugSummary, InventoryOverviewItem
 from app.api.schemas.pagination_schemas import PageResponse
 from app.domain.exceptions import DuplicateDrugSkuError, InvalidRequestError, ResourceNotFoundError
 from app.domain.access import PERM_DRUG_PRICE_UPDATE, PERM_INVENTORY_ADJUSTMENT_CREATE, PERM_INVENTORY_ADJUSTMENT_REVERSE, PERM_INVENTORY_READ, PERM_SYSTEM_CONFIG
@@ -34,8 +34,11 @@ def create_drug(request: Request, payload: DrugCreateRequest, session: Session =
 
 
 @router.get("/drugs", response_model=PageResponse[DrugResponse])
-def list_drugs(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> PageResponse[DrugResponse]:
+def list_drugs(search: str | None = Query(default=None, max_length=100), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> PageResponse[DrugResponse]:
     query = select(Drug).where(Drug.is_active.is_(True)).order_by(Drug.generic_name, Drug.id)
+    if search:
+        pattern = f"%{search.strip()}%"
+        query = query.where(or_(Drug.generic_name.ilike(pattern), Drug.product_name.ilike(pattern), Drug.pinyin_code.ilike(pattern), Drug.barcode.ilike(pattern)))
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     return PageResponse(items=list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()), total=total, page=page, page_size=page_size)
 
@@ -103,8 +106,6 @@ def list_inventory_transactions(batch_id: UUID | None = None, transaction_type: 
         query = query.where(InventoryTransaction.batch_id == batch_id)
     if transaction_type is not None:
         query = query.where(InventoryTransaction.transaction_type == transaction_type.upper())
-    if operator.role != "admin":
-        query = query.where(InventoryTransaction.operator_id == operator.id)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
     operator_ids = {row.operator_id for row in rows}
@@ -172,6 +173,46 @@ def expiring_inventory(days: int = Query(default=90, ge=1, le=3650), page: int =
     return inventory_overview(expiring_before=date.today() + timedelta(days=days), page=page, page_size=page_size, session=session, operator=operator)
 
 
+@router.get("/alerts", response_model=InventoryAlertSummary)
+def inventory_alerts(
+    days: int = Query(default=90, ge=1, le=3650),
+    low_stock_threshold: int = Query(default=10, ge=0, le=1_000_000),
+    session: Session = Depends(get_database_session),
+    _operator=Depends(require_permission(PERM_INVENTORY_READ)),
+) -> InventoryAlertSummary:
+    """Return drug-level alert counts without page-size truncation."""
+    sellable_expr = case(
+        (
+            and_(
+                InventoryBatch.expire_date >= func.current_date(),
+                (InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0)) > 0,
+            ),
+            InventoryBatch.available_quantity_min - func.coalesce(InventoryBatch.reserved_quantity_min, 0),
+        ),
+        else_=0,
+    )
+    stock_rows = session.execute(
+        select(Drug.id, func.coalesce(func.sum(sellable_expr), 0))
+        .outerjoin(InventoryBatch, InventoryBatch.drug_id == Drug.id)
+        .where(Drug.is_active.is_(True))
+        .group_by(Drug.id)
+    ).all()
+    low_stock_ids = {drug_id for drug_id, quantity in stock_rows if int(quantity) <= low_stock_threshold}
+    active_batch_rows = session.execute(
+        select(InventoryBatch.drug_id, InventoryBatch.expire_date).where(InventoryBatch.available_quantity_min > 0)
+    ).all()
+    today = date.today()
+    warning_date = today + timedelta(days=days)
+    expired_ids = {drug_id for drug_id, expire_date in active_batch_rows if expire_date < today}
+    expiring_ids = {drug_id for drug_id, expire_date in active_batch_rows if today <= expire_date <= warning_date}
+    return InventoryAlertSummary(
+        low_stock_drug_count=len(low_stock_ids),
+        expiring_drug_count=len(expiring_ids),
+        expired_drug_count=len(expired_ids),
+        total_alert_drug_count=len(low_stock_ids | expiring_ids | expired_ids),
+    )
+
+
 @router.post("/adjustments", status_code=status.HTTP_201_CREATED)
 def adjust_inventory(request: Request, payload: InventoryAdjustmentRequest, session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_ADJUSTMENT_CREATE))) -> dict:
     adjustment = InventoryAdjustment(operator_id=operator.id, reason=payload.reason)
@@ -204,8 +245,6 @@ def list_adjustments(
     query = select(InventoryAdjustment).order_by(InventoryAdjustment.created_at.desc(), InventoryAdjustment.id.desc())
     if status_filter:
         query = query.where(InventoryAdjustment.status == status_filter.upper())
-    if operator.role != "admin":
-        query = query.where(InventoryAdjustment.operator_id == operator.id)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all())
     operator_ids = {row.operator_id for row in rows}

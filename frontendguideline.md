@@ -1,5 +1,7 @@
 # Frontend Guideline
 
+> 本文件前半部分是当前前端实现约定；末尾的“工程化欠缺”章节保留为后续 backlog。若 backlog 与前面的当前交互契约冲突，以代码和前面的当前约定为准。
+
 ## Current Scope
 
 The frontend lives in `frontend/` and is an independent Vite + React + TypeScript application. The FastAPI application remains an API service under `/api/v1`.
@@ -57,7 +59,7 @@ The API boundary is centralized in `src/api/client.ts` and `src/api/endpoints.ts
 - Medical records do not have a top-level navigation entry. They are always displayed within the selected patient context.
 - Medical records are edited inline inside independently expandable patient-history panels. Only the newest record exposes prescription creation. Once any linked prescription leaves `DRAFT`, the record becomes read-only and corrections are immutable addenda whose author and timestamp come from the API.
 - Diagnoses are ordered ICD snapshots. The first item is always the primary diagnosis; every snapshot keeps the code, disease name, and encounter-specific description so later ICD master-data changes cannot rewrite historical records.
-- Diagnosis editors search the authoritative `/api/v1/icd-codes` catalogue (maximum 20 results). They submit only an ICD code and encounter description; disease names are resolved by the backend and must never be free text.
+- Diagnosis editors search the authoritative `/api/v1/icd-codes` catalogue (maximum 50 results). They submit only an ICD code and encounter description; disease names are resolved by the backend and must never be free text.
 - Patient and prescription lists use the shared `shared/components/ListToolbar.tsx` control. Sorting and grouping are exposed as compact icon-triggered popovers beside search; sorting is explicit and deterministic, while optional grouping is rendered as section headers inside the scrollable list.
 - Every master-detail list uses a flex column with a `min-height: 0` scroll region. The list pane must never grow with its content or push the scroll bar outside the viewport.
 - Prescription creation is only mounted from a selected patient detail. The modal receives that patient's ID as a required prop and never offers a second patient selector.
@@ -87,7 +89,7 @@ Current interaction contracts:
 - Patient, prescription, payment, and purchase pages use a master-detail workspace.
 - Pharmacy is the operational page for dispensing and quick receiving; the existing purchase receipt API remains the single inventory receiving write path.
 - Barcode scanners are treated as keyboard input and do not need a separate frontend adapter. Inventory receiving remains a confirmed manual form; attachment storage can be added separately when procurement document retention is implemented.
-- Administrators can inspect recent INFO/WARN/ERR application logs from Settings. The backend writes UTF-8 JSONL files under the ignored `logs/` directory with rotating five-megabyte files; logs are operational diagnostics and separate from immutable audit history.
+- Administrators can inspect the dated log-file list from Settings and download a selected file. The backend writes one UTF-8 JSONL file per day under the ignored `logs/` directory (`NekolinicLogs-YYYY-MM-DD.log`); INFO/WARNING/ERROR/CRITICAL records share that file. Logs are operational diagnostics and separate from immutable audit history, and there is currently no automatic retention job.
 
 ## Local Development
 
@@ -109,6 +111,15 @@ Open `http://127.0.0.1:5173`; do not open `frontend/index.html` directly with `f
 ## CSS Maintenance
 
 `src/styles.css` is intentionally a small global foundation for reset, shell, login, and responsive rules. It is suitable while the application has only a few shared surfaces. It should not become a permanent monolithic stylesheet: once a feature has its own view, move its styles beside that feature (for example `features/patients/patient-list.css`) and keep only tokens, primitives, and layout rules global. Prefer Ant Design tokens for component theming and CSS variables for semantic application colors.
+
+## Current Implementation Status (2026-08-09)
+
+- The dashboard work queue refreshes whenever the dashboard route is entered. Task cards are direct links to the related payment, prescription, retail, or refund detail; the previous Claim/Process buttons are intentionally removed from the UI.
+- Medical-record editors compare a business-field snapshot, so opening a reader does not mark it dirty. Only a real edit can trigger the unsaved-change confirmation; confirming discard immediately follows the pending navigation target.
+- Prescription, retail-order, payment, purchase, and pharmacy views use shared list-toolbar patterns and independent scroll regions. Detail panes remain unrendered until a list item is selected.
+- Prescription and retail workflows share payment, FEFO dispensing, refund, audit, and workflow services. Retail orders use `RET-` identifiers and reject RX-controlled drugs at both API and UI boundaries.
+- Settings system logs are a dated file list with download actions, not a row-level log viewer. The API contracts are `GET /api/v1/system/logs/files` and `GET /api/v1/system/logs/files/{filename}`.
+- The migration directory currently contains `0001_initial_baseline.py` and `0002_retail_returns.py`; a fresh database uses `alembic upgrade head`. Do not describe the development schema as a single-file migration.
 
 
 目前项目已经具备继续开发前端的基础：后端领域模型、RBAC、处方库存预占、支付确认、发药扣库、审计日志、软删除、前端路由和主题体系都已经形成；前端 TypeScript 和 Vite 构建通过，后端包含契约测试和 PostgreSQL 工作流测试。
@@ -729,29 +740,16 @@ frontend/public/backgrounds
 
 ## 五、数据库和迁移方面的欠缺
 
-### 1. 当前仍然保留多份增量迁移脚本
+### 1. 当前开发迁移已经收敛为基线加兼容修订
 
-目前存在：
+当前文件为：
 
 ```text
 0001_initial_baseline.py
+0002_retail_returns.py
 ```
 
-当前开发环境已经将完整 schema 压缩为 `0001_initial_baseline.py`；正式部署后不得删除或重写该基线。
-
-但不能简单直接删除迁移文件，因为当前开发数据库可能已经执行过这些迁移。
-
-正确方式是：
-
-1. 确认没有任何需要保留的部署数据库；
-2. 导出当前 schema；
-3. 生成一个新的完整 baseline；
-4. 重新创建开发数据库；
-5. 从新 baseline 执行迁移；
-6. 重新运行 PostgreSQL workflow；
-7. 再清理旧迁移文件。
-
-正式发布后，每一次 schema 变化都必须保留增量迁移。
+`0001` 创建完整开发 schema；`0002` 仅为已经存在的开发数据库放宽 `patient_returns.patient_id`，以支持没有患者绑定的零售退货。新数据库和重置后的开发数据库统一执行 `alembic upgrade head`。正式发布后，每一次 schema 变化都必须保留新的增量迁移，不能重写或删除已经应用的 revision。
 
 ---
 
@@ -861,3 +859,16 @@ frontend/public/backgrounds
 - 并发测试和浏览器 E2E 测试。
 
 所以结论是：可以继续前端开发，但不建议现在就把项目标记为“后端已完成”或投入正式环境。最值得优先处理的是 token 失效、采购幂等、锁顺序和前端权限显示这四个问题。
+
+> 以上“总体判断”和其后的优先级列表是早期开发阶段的评估记录，不是当前实现清单。当前代码已经完成其中多项基础修复，以下状态说明具有更高优先级。
+
+## Superseding Current Status
+
+- access token 默认有效期为 30 分钟；refresh token 会轮换，logout、密码修改和停用用户会撤销 refresh 会话。
+- 采购入库只接受 `new_batch`，批量库存写操作按 UUID 顺序锁定；`updated_at` 由统一 SQLAlchemy `onupdate` 负责。
+- 处方和零售单共用 FEFO、付款确认、发药、退款和 workflow 基础服务。患者退药按剩余可退数量校验，并要求逐项选择 `RESTOCK` 或 `DISPOSE`；供应商退货同样不能超过剩余数量。
+- 审计业务操作使用 `workflow_events` Header 与 `audit_logs` Detail，审计页仅管理员可访问并支持 CSV 导出。系统运行日志是 `logs/NekolinicLogs-YYYY-MM-DD.log` 日志文件列表和下载，不再是按级别分页的逐条日志表。
+- 工作台待办卡片点击即可进入目标业务详情，前端不再显示领取或处理按钮；进入工作台路由时会重新获取任务列表，SSE 只承担即时刷新信号。
+- 病历编辑器只在业务字段实际变化时触发未保存提示；已关联非草稿处方的病历只读，修正通过 Addendum 追加。
+
+Remaining engineering backlog should be tracked as separate work items rather than copied into the current interaction contracts: OpenAPI-generated client types, feature-level component extraction, browser E2E coverage, durable object storage for uploaded backgrounds, and production retention/backup policies.

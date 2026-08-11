@@ -21,7 +21,7 @@ export function DashboardPage() {
   const push = useNotifications((state) => state.push);
   const seenOutbox = useRef(new Set<string>());
   const patientsQuery = useQuery({ queryKey: ['dashboard-patients'], queryFn: async () => (await api.get('/patients', { params: { page_size: 1 } })).data });
-  const inventoryQuery = useQuery({ queryKey: ['dashboard-inventory'], queryFn: async () => (await api.get('/inventory/overview', { params: { page_size: 100 } })).data });
+  const inventoryAlertsQuery = useQuery({ queryKey: ['dashboard-inventory-alerts'], queryFn: async () => (await api.get('/inventory/alerts')).data });
   const tasksQuery = useQuery({ queryKey: ['workflow-tasks'], queryFn: async () => (await api.get(endpoints.workflow.tasks, { params: { page_size: 100 } })).data, staleTime: 0, refetchOnMount: 'always' });
   useEffect(() => {
     const token = useAuth.getState().accessToken;
@@ -56,16 +56,6 @@ export function DashboardPage() {
   }, [push, queryClient, t]);
 
   const tasks = (tasksQuery.data?.items || []) as WorkflowTask[];
-  const lowStock = useMemo(() => {
-    const today = new Date();
-    const totals = new Map<string, number>();
-    for (const item of (inventoryQuery.data?.items || []) as Array<{ drug_id: string; sellable_quantity_min?: number; available_quantity_min?: number; expire_date?: string }>) {
-      if (item.expire_date && new Date(`${item.expire_date}T23:59:59`).getTime() < today.getTime()) continue;
-      const sellable = Math.max(Number(item.sellable_quantity_min ?? item.available_quantity_min ?? 0), 0);
-      totals.set(item.drug_id, (totals.get(item.drug_id) || 0) + sellable);
-    }
-    return [...totals.entries()].filter(([, quantity]) => quantity <= 10);
-  }, [inventoryQuery.data]);
   const overdue = useMemo(() => tasks.filter((task) => task.due_at && new Date(task.due_at).getTime() < Date.now()), [tasks]);
   const countBy = (type: string) => tasks.filter((task) => task.task_type === type).length;
   const openTask = (task: WorkflowTask) => {
@@ -98,7 +88,7 @@ export function DashboardPage() {
     <Row gutter={[16, 16]}>
       <Col xs={24} sm={12} xl={6}><Card hoverable onClick={() => navigate('/patients')}><Statistic title={t('dashboard.patients')} value={patientsQuery.data?.total ?? 0} prefix={<Users size={18} />} /></Card></Col>
       <Col xs={24} sm={12} xl={6}><Card hoverable><Statistic title={t('workflow.totalTasks', { defaultValue: 'Total tasks' })} value={tasks.length} prefix={<ClipboardList size={18} />} /></Card></Col>
-      <Col xs={24} sm={12} xl={6}><Card hoverable onClick={() => navigate('/pharmacy?tab=inventory&filter=low-stock')}><Statistic title={t('dashboard.lowStock')} value={lowStock.length} prefix={<Package size={18} />} /></Card></Col>
+      <Col xs={24} sm={12} xl={6}><Card hoverable onClick={() => navigate('/pharmacy?tab=inventory&filter=alerts')}><Statistic title={t('dashboard.lowStock')} value={inventoryAlertsQuery.data?.total_alert_drug_count || 0} prefix={<Package size={18} />} /></Card></Col>
       <Col xs={24} sm={12} xl={6}><Card hoverable><Statistic title={t('workflow.overdueTasks', { defaultValue: 'Overdue' })} value={overdue.length} prefix={<CreditCard size={18} />} /></Card></Col>
     </Row>
     <Card className="section-card" title={<Space><Activity size={16} />{t('workflow.tasks', { defaultValue: 'Workflow tasks' })}</Space>} loading={tasksQuery.isLoading}>

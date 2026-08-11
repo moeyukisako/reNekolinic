@@ -16,7 +16,7 @@ Nekolinic 是面向小型诊所的临床、药房与运营一体化工作台。�
 - 中文、英文和日文 `ja-JP` 界面；
 - 浅色蓝绿色主题、深色洋红主题和按用户隔离的显示偏好；
 - 背景图片上传、图库、轮换、模糊与动态遮罩；
-- PostgreSQL 单一 baseline 包含当前完整开发 schema，正式发布后再从新的迁移版本维护变更。
+- PostgreSQL 开发 schema 由 `0001_initial_baseline.py` 和兼容性迁移 `0002_retail_returns.py` 组成；正式发布后再从新的迁移版本维护变更。
 
 ## 技术栈
 
@@ -66,7 +66,8 @@ reNekolinic/
 │   └── public/               # 静态资源和背景图库
 ├── migrations/
 │   └── alembic/versions/
-│       └── 0001_initial_baseline.py
+│       ├── 0001_initial_baseline.py
+│       └── 0002_retail_returns.py
 ├── scripts/
 │   └── import_icd10.py
 ├── logs/                         # 本地运行日志，不提交
@@ -123,13 +124,13 @@ NEKOLINIC_RELEASE_URL=https://github.com/moeyukisako/reNekolinic/releases
 
 ## 初始化开发数据库
 
-当前开发环境以唯一的 `0001_initial_baseline.py` 为基线：
+当前开发环境以 `0001_initial_baseline.py` 为完整 schema 基线，并用 `0002_retail_returns.py` 为已有开发数据库补充匿名零售退货兼容性：
 
 ```cmd
 python -m alembic upgrade head
 ```
 
-如果数据库是全新的，Alembic 执行 baseline 即会创建完整 schema、索引、审计触发器和 PostgreSQL 扩展。
+如果数据库是全新的，Alembic 会按顺序执行两个 revision，创建完整 schema、索引、审计触发器和 PostgreSQL 扩展；`0002` 会允许没有患者的零售退货单。
 
 如果需要清空当前开发数据库，可以只重置 `public` schema：
 
@@ -144,7 +145,7 @@ CREATE SCHEMA public;
 python -m alembic upgrade head
 ```
 
-重要：正式部署后不得重置数据库，也不得修改已经发布的 baseline。正式版本的 schema 变更应从新的迁移文件开始维护。
+重要：正式部署后不得重置数据库，也不得修改或删除已经应用的 migration。正式版本的 schema 变更应从新的迁移文件开始维护。
 
 ## 创建开发管理员
 
@@ -181,6 +182,7 @@ uvicorn app.main:app --reload --port 8000
 - 数据库状态：`http://127.0.0.1:8000/health/database`；
 - 前端友好的状态接口：`http://127.0.0.1:8000/api/v1/system/health`；
 - 版本更新接口：`http://127.0.0.1:8000/api/v1/system/version`。
+- 管理员日志文件：`http://127.0.0.1:8000/api/v1/system/logs/files`。
 
 后端在检测到 `frontend/dist` 时可以直接托管构建后的前端，并对前端路由回退到 `index.html`。开发阶段仍建议使用 Vite，因为它提供热更新和 `/api` 代理。
 
@@ -359,6 +361,15 @@ GET /api/v1/operations/audit-operations/{event_id}/details
 GET /api/v1/operations/audit-logs/export
 ```
 
+系统运行日志不是审计日志。应用会在 `logs/` 下按日期自动写入统一的 UTF-8 JSONL 文件，例如 `NekolinicLogs-2026-08-09.log`。设置页的“系统日志”只展示文件名、日期、大小和更新时间，并通过以下管理员接口下载文件：
+
+```http
+GET /api/v1/system/logs/files
+GET /api/v1/system/logs/files/{filename}
+```
+
+INFO、WARNING、ERROR 和 CRITICAL 共用当天文件，目前不设置自动清理期限；正式部署时应由运维策略负责保留和归档。
+
 审计数据会自动移除：
 
 - `password_hash`；
@@ -453,9 +464,9 @@ GET /api/v1/system/version
 - 不要修改已经发布的 Alembic baseline；
 - 不要把患者身份证号、电话、密码哈希写入外部日志或导出文件；
 - 部署前应重新审查 CORS、文件上传、反向代理、HTTPS、备份和数据库账号权限。
-### Current Development Baseline
+### Current Development Migrations
 
-The development database is intentionally represented by one migration, `migrations/alembic/versions/0001_initial_baseline.py`. Incremental pre-release migration files are not retained; after a released deployment, future schema changes should start a new migration chain.
+The development schema is represented by `migrations/alembic/versions/0001_initial_baseline.py` plus `0002_retail_returns.py`. The first revision creates the complete schema; the second keeps already-created development databases compatible with anonymous retail return documents. Run `python -m alembic upgrade head` for a new or reset database. Once a release is deployed, never rewrite or delete an applied revision; add a new migration for every schema change.
 
 ICD-10 master data is imported from the supplied workbook with:
 
@@ -465,4 +476,4 @@ python scripts/import_icd10.py --file 202006071591510274566155.xlsx --version 20
 
 Use `--dry-run` first to inspect the SHA-256 and row count. The importer stores six-character and extension codes, disease names, pinyin search fields, and source version. Medical-record diagnoses must reference an imported code.
 
-Application diagnostics are written as UTF-8 JSONL files under `logs/`, one unified file per day (`NekolinicLogs-YYYY-MM-DD.log`). Administrators can view the available dated files and download them from Settings; INFO/WARNING/ERROR records share the same file, while audit history remains a separate immutable database concern.
+Application diagnostics are written as UTF-8 JSONL files under `logs/`, one unified file per day (`NekolinicLogs-YYYY-MM-DD.log`). Administrators can view the available dated files and download them from Settings; INFO/WARNING/ERROR/CRITICAL records share the same file, while audit history remains a separate immutable database concern.

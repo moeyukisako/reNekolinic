@@ -13,7 +13,7 @@ router = APIRouter(prefix="/icd-codes", tags=["icd"])
 @router.get("", response_model=list[IcdCodeResponse])
 def search_icd_codes(
     search: str = Query(default="", max_length=100),
-    limit: int = Query(default=20, ge=1, le=20),
+    limit: int = Query(default=50, ge=1, le=50),
     session: Session = Depends(get_database_session),
     _user=Depends(require_permission(PERM_ICD_READ)),
 ) -> list[IcdCodeResponse]:

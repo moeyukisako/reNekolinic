@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button,
   Card,
@@ -41,6 +41,7 @@ import { EmptyText } from '../../shared/components/EmptyText';
 import { useNotifications } from '../../stores';
 import { CreateDrugModal } from './CreateDrugModal';
 import { QueryState } from '../../shared/components/QueryState';
+import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 
 type ReceiveValues = {
   receipt_no?: string;
@@ -71,11 +72,11 @@ type InventoryBatchRow = {
   sellable_quantity_min: number;
   retail_price: number;
 };
-type DrugRow = { id: string; generic_name: string; product_name?: string | null; specification: string; retail_price: number; dispensing_category: string; reimbursement_category: string };
+type DrugRow = { id: string; generic_name: string; product_name?: string | null; pinyin_code?: string | null; specification: string; retail_price: number; dispensing_category: string; reimbursement_category: string };
 type BatchAllocation = { batch_id: string; batch_number: string; expire_date: string; quantity_min_unit: number; allocation_type: string };
 type DispenseItem = { snapshot_name: string; snapshot_specification: string; quantity_min_unit: number; usage?: string | null; batch_allocations?: BatchAllocation[] };
-type DispenseRow = { id: string; prescription_no: string; patient_id: string; patient_name?: string | null; items?: DispenseItem[]; total_amount: number; created_at: string; status: string };
-type CatalogRow = { id: string; name: string; genericName: string; dispensingCategory: string; reimbursementCategory: string; quantity: number; reserved: number; batches: number; retailPrice: number; earliestExpiry: string | null; daysUntilExpiry: number | null; hasExpired: boolean; hasExpiring: boolean; expiredBatches: InventoryBatchRow[] };
+type DispenseRow = { id: string; prescription_no: string; patient_id?: string | null; patient_name?: string | null; order_type?: string; items?: DispenseItem[]; total_amount: number; created_at: string; status: string };
+type CatalogRow = { id: string; name: string; genericName: string; pinyinCode?: string | null; dispensingCategory: string; reimbursementCategory: string; quantity: number; reserved: number; batches: number; retailPrice: number; earliestExpiry: string | null; daysUntilExpiry: number | null; hasExpired: boolean; hasExpiring: boolean; expiredBatches: InventoryBatchRow[] };
 type AdjustmentRow = { id: string; operator_id: string; operator_name?: string | null; reason: string; adjustment_type: string; status: string; created_at: string };
 
 function daysUntilExpiry(value?: string | null): number | null {
@@ -108,6 +109,8 @@ export function PharmacyPage() {
       ? 'low'
       : searchParams.get('filter') === 'expiring'
         ? 'expiring'
+        : searchParams.get('filter') === 'alerts'
+          ? 'alerts'
         : 'none',
   );
   const [receiveForm] = Form.useForm<ReceiveValues>();
@@ -118,9 +121,15 @@ export function PharmacyPage() {
   const client = useQueryClient();
   const notify = useNotifications((state) => state.push);
 
-  const queue = useQuery({
+  const queue = useQuery<{ items: DispenseRow[] }>({
     queryKey: ['pharmacy-queue'],
-    queryFn: async () => (await api.get('/prescriptions', { params: { status: 'PAID', page_size: 100 } })).data,
+    queryFn: async () => {
+      const [prescriptions, retailOrders] = await Promise.all([
+        api.get('/prescriptions', { params: { status: 'PAID', page_size: 100 } }),
+        api.get('/retail-orders', { params: { status: 'PAID', page_size: 100 } }),
+      ]);
+      return { items: [...(prescriptions.data.items || []), ...(retailOrders.data.items || [])].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) };
+    },
   });
   const drugs = useQuery({
     queryKey: ['drugs'],
@@ -141,6 +150,7 @@ export function PharmacyPage() {
     const filter = searchParams.get('filter');
     if (filter === 'low-stock') setInventoryFilter('low');
     if (filter === 'expiring') setInventoryFilter('expiring');
+    if (filter === 'alerts') setInventoryFilter('alerts');
   }, [searchParams]);
 
   const dispense = useMutation({
@@ -273,6 +283,7 @@ export function PharmacyPage() {
         id: drug.id,
         name: drug.product_name || drug.generic_name,
         genericName: drug.generic_name,
+        pinyinCode: drug.pinyin_code,
         dispensingCategory: drug.dispensing_category,
         reimbursementCategory: drug.reimbursement_category,
         quantity: 0,
@@ -291,6 +302,7 @@ export function PharmacyPage() {
         id: row.drug_id,
         name: row.product_name || row.generic_name,
         genericName: row.generic_name,
+        pinyinCode: null,
         dispensingCategory: 'OTC-GREEN',
         reimbursementCategory: 'CLASS_C',
         quantity: 0,
@@ -328,12 +340,13 @@ export function PharmacyPage() {
   }, [drugs.data, overviewRows]);
 
   const inventoryCatalog = useMemo(() => {
-    const searched = catalog.filter((item) => `${item.name} ${item.genericName}`.toLowerCase().includes(inventorySearch.toLowerCase()));
+    const searched = catalog.filter((item) => `${item.name} ${item.genericName} ${item.pinyinCode || ''}`.toLowerCase().includes(inventorySearch.toLowerCase()));
     const filtered = searched.filter((item) => (
       inventoryFilter === 'none'
       || (inventoryFilter === 'low' && item.quantity > 0 && item.quantity <= 10)
       || (inventoryFilter === 'empty' && item.quantity === 0)
       || (inventoryFilter === 'expiring' && (item.hasExpiring || item.hasExpired))
+      || (inventoryFilter === 'alerts' && (item.quantity <= 10 || item.hasExpiring || item.hasExpired))
     ));
     return filtered.sort((a, b) => (
       inventorySort === 'name_asc'
@@ -358,7 +371,7 @@ export function PharmacyPage() {
   const receiveDrugOptions = ((drugs.data?.items || []) as DrugRow[]).map((item) => ({
     value: item.id,
     label: `${item.product_name || item.generic_name} · ${item.specification}`,
-    searchText: `${item.generic_name} ${item.product_name || ''} ${item.specification || ''}`,
+    searchText: `${item.generic_name} ${item.product_name || ''} ${item.pinyin_code || ''} ${item.specification || ''}`,
   }));
 
   const dispenseColumns = [
@@ -567,6 +580,7 @@ export function PharmacyPage() {
           groupValue={inventoryFilter}
           groupOptions={[
             { value: 'none', label: t('pharmacy.allDrugs') },
+            { value: 'alerts', label: t('pharmacy.alerts', { defaultValue: 'Stock alerts' }) },
             { value: 'low', label: t('pharmacy.lowStock') },
             { value: 'empty', label: t('pharmacy.outOfStock') },
             { value: 'expiring', label: t('pharmacy.expiring') },

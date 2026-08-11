@@ -1,8 +1,9 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { Col, Form, Input, InputNumber, Modal, Row, Select } from 'antd';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
 import { useNotifications } from '../../stores';
+import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 
 type DrugValues = {
   generic_name: string;

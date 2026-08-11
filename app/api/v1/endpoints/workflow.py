@@ -20,10 +20,9 @@ from app.infrastructure.database.models import Patient, PaymentOrder, PaymentRef
 router = APIRouter(prefix="/workflow", tags=["workflow"])
 
 
-def _scope(query, user: User):
-    if user.role == "admin":
-        return query
-    return query.where(or_(WorkflowTask.audience_role == user.role, WorkflowTask.audience_role == "all", WorkflowTask.assignee_id == user.id))
+def _read_scope(query, _user: User):
+    """RBAC controls task visibility; audience_role only guides assignment."""
+    return query
 
 
 def _context(session: Session, task: WorkflowTask) -> dict:
@@ -52,7 +51,7 @@ def _response(session: Session, task: WorkflowTask) -> WorkflowTaskResponse:
 
 @router.get("/tasks", response_model=PageResponse[WorkflowTaskResponse])
 def list_tasks(status_filter: list[str] | None = Query(default=None, alias="status"), task_type: str | None = None, page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=100), session: Session = Depends(get_database_session), user: User = Depends(require_permission(PERM_WORKFLOW_READ))):
-    query = _scope(select(WorkflowTask), user)
+    query = _read_scope(select(WorkflowTask), user)
     statuses = status_filter or ["OPEN", "CLAIMED"]
     query = query.where(WorkflowTask.status.in_(statuses))
     if task_type:
@@ -65,7 +64,7 @@ def list_tasks(status_filter: list[str] | None = Query(default=None, alias="stat
 
 @router.get("/tasks/{task_id}", response_model=WorkflowTaskResponse)
 def get_task(task_id: UUID, session: Session = Depends(get_database_session), user: User = Depends(require_permission(PERM_WORKFLOW_READ))):
-    task = session.scalar(_scope(select(WorkflowTask).where(WorkflowTask.id == task_id), user))
+    task = session.scalar(_read_scope(select(WorkflowTask).where(WorkflowTask.id == task_id), user))
     if task is None:
         raise ResourceNotFoundError("Workflow task does not exist or is not accessible.")
     return _response(session, task)

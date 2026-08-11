@@ -25,7 +25,7 @@ class MedicalRecordCreateRequest(BaseModel):
     diastolic_bp: int | None = Field(default=None, gt=0, le=300)
     current_history: str | None = Field(default=None, max_length=4000)
     past_history: str | None = Field(default=None, max_length=4000)
-    medical_advice: str = Field(min_length=1, max_length=4000)
+    medical_advice: str | None = Field(default=None, max_length=4000)
     allergy_history: str = Field(default="无已知过敏史", max_length=2000)
     details: dict[str, Any] = Field(default_factory=dict)
 
@@ -84,6 +84,7 @@ class MedicalRecordResponse(BaseModel):
     details: dict[str, Any]
     created_at: datetime
     is_locked: bool = False
+    allows_addendum: bool = False
     addenda: list["MedicalRecordAddendumResponse"] = Field(default_factory=list)
 
 

@@ -29,6 +29,10 @@ class PrescriptionRefundRequest(BaseModel):
     platform_refund_no: str | None = Field(default=None, max_length=100)
 
 
+class RefundRejectionRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
 class PatientReturnItemResponse(BaseModel):
     id: UUID
     prescription_item_id: UUID

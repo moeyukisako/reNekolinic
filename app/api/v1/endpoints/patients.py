@@ -35,12 +35,19 @@ def _authoritative_diagnoses(session: Session, diagnoses):
 
 
 def _medical_record_response(session: Session, record: MedicalRecord) -> MedicalRecordResponse:
-    locked = session.scalar(
+    linked_non_draft = session.scalar(
         select(Prescription.id).where(
             Prescription.medical_record_id == record.id,
             Prescription.status != "DRAFT",
         )
     ) is not None
+    latest_record_id = session.scalar(
+        select(MedicalRecord.id)
+        .where(MedicalRecord.patient_id == record.patient_id)
+        .order_by(MedicalRecord.created_at.desc(), MedicalRecord.id.desc())
+    )
+    is_latest = latest_record_id == record.id
+    locked = linked_non_draft or not is_latest
     diagnoses = list(session.scalars(select(MedicalRecordDiagnosis).where(MedicalRecordDiagnosis.medical_record_id == record.id).order_by(MedicalRecordDiagnosis.sequence_no, MedicalRecordDiagnosis.id)).all())
     addenda_rows = session.execute(
         select(MedicalRecordAddendum, User.real_name)
@@ -56,6 +63,9 @@ def _medical_record_response(session: Session, record: MedicalRecord) -> Medical
             for index, diagnosis in enumerate(diagnoses)
         ],
         "is_locked": locked,
+        # Historical records are immutable, including addenda.  Only the
+        # patient's current record may receive a post-confirmation addendum.
+        "allows_addendum": linked_non_draft and is_latest,
         "addenda": [
             {**MedicalRecordAddendumResponse.model_validate(addendum).model_dump(), "author_name": author_name}
             for addendum, author_name in addenda_rows
@@ -193,6 +203,13 @@ def update_medical_record(request: Request, patient_id: UUID, record_id: UUID, p
     record = session.scalar(select(MedicalRecord).where(MedicalRecord.id == record_id, MedicalRecord.patient_id == patient_id).with_for_update())
     if record is None:
         raise ResourceNotFoundError("Medical record does not exist.")
+    latest_record_id = session.scalar(
+        select(MedicalRecord.id)
+        .where(MedicalRecord.patient_id == patient_id)
+        .order_by(MedicalRecord.created_at.desc(), MedicalRecord.id.desc())
+    )
+    if latest_record_id != record.id:
+        raise InvalidStateTransitionError("Historical medical records are read-only.")
     if session.scalar(select(Prescription.id).where(Prescription.medical_record_id == record.id, Prescription.status != "DRAFT")) is not None:
         raise InvalidStateTransitionError("Medical records cannot be edited after a prescription is confirmed.")
     authoritative = _authoritative_diagnoses(session, payload.diagnoses)
@@ -219,8 +236,16 @@ def update_medical_record(request: Request, patient_id: UUID, record_id: UUID, p
 
 @router.post("/{patient_id}/medical-records/{record_id}/addenda", response_model=MedicalRecordAddendumResponse, status_code=status.HTTP_201_CREATED)
 def create_medical_record_addendum(request: Request, patient_id: UUID, record_id: UUID, payload: MedicalRecordAddendumRequest, session: Session = Depends(get_database_session), user=Depends(require_permission(PERM_MEDICAL_RECORD_UPDATE))) -> MedicalRecordAddendumResponse:
-    if session.scalar(select(MedicalRecord.id).where(MedicalRecord.id == record_id, MedicalRecord.patient_id == patient_id)) is None:
+    record = session.scalar(select(MedicalRecord).where(MedicalRecord.id == record_id, MedicalRecord.patient_id == patient_id))
+    if record is None:
         raise ResourceNotFoundError("Medical record does not exist.")
+    latest_record_id = session.scalar(
+        select(MedicalRecord.id)
+        .where(MedicalRecord.patient_id == patient_id)
+        .order_by(MedicalRecord.created_at.desc(), MedicalRecord.id.desc())
+    )
+    if latest_record_id != record.id:
+        raise InvalidStateTransitionError("Historical medical records are read-only.")
     if session.scalar(select(Prescription.id).where(Prescription.medical_record_id == record_id, Prescription.status != "DRAFT")) is None:
         raise InvalidStateTransitionError("Use direct editing while the medical record is unlocked.")
     addendum = MedicalRecordAddendum(medical_record_id=record_id, author_id=user.id, content=payload.content)

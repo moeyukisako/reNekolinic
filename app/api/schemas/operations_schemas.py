@@ -65,3 +65,10 @@ class InventoryDrugSummary(BaseModel):
     available_quantity_min: int
     reserved_quantity_min: int
     batch_count: int
+
+
+class InventoryAlertSummary(BaseModel):
+    low_stock_drug_count: int
+    expiring_drug_count: int
+    expired_drug_count: int
+    total_alert_drug_count: int
