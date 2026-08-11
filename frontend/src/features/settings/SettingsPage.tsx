@@ -76,7 +76,6 @@ export function SettingsPage() {
     language,
     pageSize,
     backgroundImage,
-    backgroundBrightness,
     backgroundBlur,
     backgroundOverlayStrength,
     backgroundRotationImages,
@@ -86,7 +85,6 @@ export function SettingsPage() {
     setLanguage,
     setPageSize,
     setBackgroundImage,
-    setBackgroundBrightness,
     setBackgroundBlur,
     setBackgroundOverlayStrength,
     setBackgroundRotationImages,
@@ -485,13 +483,6 @@ export function SettingsPage() {
                     {backgroundImage ? t('settings.backgroundImageSelected') : t('settings.backgroundImageNone')}
                   </Typography.Text>
                 </div>
-              </div>
-              <div className="settings-row settings-row-wide-control">
-                <div>
-                  <strong>{t('settings.backgroundBrightness')}</strong>
-                  <Typography.Text type="secondary">{t('settings.backgroundBrightnessDescription')}</Typography.Text>
-                </div>
-                <Slider className="settings-slider" min={40} max={160} value={backgroundBrightness} onChange={setBackgroundBrightness} />
               </div>
               <div className="settings-row settings-row-wide-control">
                 <div>

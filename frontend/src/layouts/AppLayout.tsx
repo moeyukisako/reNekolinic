@@ -157,6 +157,20 @@ export function AppLayout() {
           '--app-accent': token.colorPrimary,
           '--app-accent-soft': token.colorPrimaryBg,
         } as CSSProperties}
+        styles={{
+          wrapper: {
+            backdropFilter: 'none',
+          },
+          content: {
+            background: theme === 'dark'
+              ? 'rgba(28, 16, 27, 0.75)'
+              : 'rgba(255, 255, 255, 0.75)',
+            backdropFilter: 'blur(28px) saturate(145%)',
+            border: theme === 'dark'
+              ? '1px solid rgba(179, 0, 116, 0.25)'
+              : '1px solid rgba(255, 255, 255, 0.3)',
+          },
+        }}
       >
         <Menu
           mode="inline"

@@ -35,3 +35,5 @@ frontend/public/purchase-attachments/*
 !frontend/public/purchase-attachments/.gitkeep
 frontend/public/backgrounds/*
 !frontend/public/backgrounds/default.png
+API_AUDIT.md
+DESIGN_CHANGES.md

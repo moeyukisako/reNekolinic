@@ -20,7 +20,6 @@ function normalizeImageSource(value: string): string {
 
 export function AppBackground({ className = '' }: AppBackgroundProps) {
   const backgroundImage = usePreferences((state) => state.backgroundImage);
-  const backgroundBrightness = usePreferences((state) => state.backgroundBrightness);
   const backgroundBlur = usePreferences((state) => state.backgroundBlur);
   const backgroundOverlayStrength = usePreferences((state) => state.backgroundOverlayStrength);
   const rotationImages = usePreferences((state) => state.backgroundRotationImages);
@@ -29,6 +28,8 @@ export function AppBackground({ className = '' }: AppBackgroundProps) {
   const [rotationIndex, setRotationIndex] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
   const validRotationImages = useMemo(() => rotationImages.map(normalizeImageSource).filter(Boolean), [rotationImages]);
+
+  const isLoginBackground = className.includes('login-background');
 
   useEffect(() => {
     setRotationIndex(0);
@@ -49,9 +50,12 @@ export function AppBackground({ className = '' }: AppBackgroundProps) {
   );
   useEffect(() => setImageFailed(false), [image]);
   const overlayStrength = Math.min(Math.max(backgroundOverlayStrength, 0), 80);
-  const imageStyle = {
-    filter: `blur(${Math.min(Math.max(backgroundBlur, 0), 48)}px) brightness(${Math.min(Math.max(backgroundBrightness, 40), 160)}%)`,
-  };
+
+  // Login page: no blur, full brightness. Workspace: apply user settings
+  const imageStyle = isLoginBackground
+    ? { filter: 'blur(0px) brightness(100%)' }
+    : { filter: `blur(${Math.min(Math.max(backgroundBlur, 0), 48)}px) brightness(100%)` };
+
   const overlayStyle = {
     opacity: overlayStrength / 100,
   } as CSSProperties;
