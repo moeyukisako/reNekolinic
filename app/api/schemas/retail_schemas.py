@@ -13,4 +13,7 @@ class RetailOrderCreateRequest(BaseModel):
         drug_ids = [item.drug_id for item in self.items]
         if len(drug_ids) != len(set(drug_ids)):
             raise ValueError("A retail order cannot contain the same drug more than once.")
+        # Retail sales are counter transactions, never grouped administrations.
+        if any(item.role is not None or item.dose_per_admin is not None for item in self.items):
+            raise ValueError("Retail orders cannot carry infusion grouping fields.")
         return self

@@ -21,6 +21,9 @@ class DrugCreateRequest(BaseModel):
     retail_price: Decimal = Field(default=Decimal("0"), ge=0)
     dispensing_category: str = Field(default="OTC-GREEN", pattern=r"^(OTC-GREEN|OTC-RED|RX|RX-SPIRIT-1|RX-SPIRIT-2)$")
     reimbursement_category: str = Field(default="CLASS_C", pattern=r"^(CLASS_A|CLASS_B|CLASS_C)$")
+    # NONE = not injectable, SOLVENT = infusion carrier, ADDITIVE = injectable
+    # added to a carrier or given IM / IV push. Drives the prescription form.
+    injection_role: str = Field(default="NONE", pattern=r"^(NONE|SOLVENT|ADDITIVE)$")
 
 
 class DrugResponse(DrugCreateRequest):
@@ -50,6 +53,8 @@ class DrugRetailPriceUpdateRequest(BaseModel):
 class DrugClassificationUpdateRequest(BaseModel):
     dispensing_category: str = Field(pattern=r"^(OTC-GREEN|OTC-RED|RX|RX-SPIRIT-1|RX-SPIRIT-2)$")
     reimbursement_category: str = Field(pattern=r"^(CLASS_A|CLASS_B|CLASS_C)$")
+    # Optional so existing clients that only edit categories keep working.
+    injection_role: str | None = Field(default=None, pattern=r"^(NONE|SOLVENT|ADDITIVE)$")
 
 
 class InventoryAdjustmentItem(BaseModel):

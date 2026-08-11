@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { ConfigProvider, App as AntApp, theme as antTheme } from 'antd';
 import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
@@ -46,9 +46,42 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = mode;
   }, [mode]);
+  // Surfaces that must always be frosted glass. Overriding the component tokens
+  // (not just CSS) means antd emits `transparent` in its own generated styles,
+  // so there is no opaque colorBgContainer left to fall back to if a CSS rule
+  // stops matching. styles.css paints the single glass layer on the wrapper.
+  const glassComponents = {
+    Table: {
+      colorBgContainer: 'transparent',
+      // Filter dropdowns derive from the same token but float over content,
+      // so they keep an opaque surface of their own to stay readable.
+      filterDropdownBg: mode === 'dark' ? '#261426' : '#ffffff',
+      filterDropdownMenuBg: mode === 'dark' ? '#261426' : '#ffffff',
+      headerBg: 'transparent',
+      footerBg: 'transparent',
+      rowHoverBg: 'transparent',
+      rowSelectedBg: 'transparent',
+      rowSelectedHoverBg: 'transparent',
+      rowExpandedBg: 'transparent',
+      bodySortBg: 'transparent',
+      headerSortActiveBg: 'transparent',
+      headerSortHoverBg: 'transparent',
+      fixedHeaderSortActiveBg: 'transparent',
+      headerFilterHoverBg: 'transparent',
+      expandIconBg: 'transparent',
+      stickyScrollBarBg: 'transparent',
+    },
+    Collapse: { contentBg: 'transparent', headerBg: 'transparent', borderlessContentBg: 'transparent' },
+    Card: { headerBg: 'transparent', actionsBg: 'transparent' },
+    List: { headerBg: 'transparent', footerBg: 'transparent' },
+    Tabs: { cardBg: 'transparent' },
+    // Card / List / Descriptions have no own background token 鈥?they inherit
+    // colorBgContainer, which styles.css overrides on the wrapper instead.
+  };
   const themeConfig = mode === 'dark'
     ? {
         algorithm: antTheme.darkAlgorithm,
+        components: glassComponents,
         token: {
           colorPrimary: '#B30074',
           colorInfo: '#B30074',
@@ -64,6 +97,7 @@ export default function App() {
       }
     : {
         algorithm: antTheme.defaultAlgorithm,
+        components: glassComponents,
         token: {
           colorPrimary: '#24b7b2',
           colorInfo: '#24b7b2',

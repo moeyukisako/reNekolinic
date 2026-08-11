@@ -94,6 +94,8 @@ def update_drug_classification(
         raise ResourceNotFoundError("Drug does not exist.")
     drug.dispensing_category = payload.dispensing_category
     drug.reimbursement_category = payload.reimbursement_category
+    if payload.injection_role is not None:
+        drug.injection_role = payload.injection_role
     session.commit()
     session.refresh(drug)
     return drug

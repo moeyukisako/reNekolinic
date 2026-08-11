@@ -40,6 +40,8 @@ import { StatusTag } from '../../shared/components/PageIntro';
 import { EmptyText } from '../../shared/components/EmptyText';
 import { useNotifications } from '../../stores';
 import { CreateDrugModal } from './CreateDrugModal';
+import { attachItems, groupHeaderLabel } from '../prescriptions/groups';
+import type { PrescriptionGroup } from '../prescriptions/groups';
 import { QueryState } from '../../shared/components/QueryState';
 import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 
@@ -56,7 +58,7 @@ type ReceiveValues = {
 };
 
 type PriceValues = { retail_price: number };
-type ClassificationValues = { dispensing_category: string; reimbursement_category: string };
+type ClassificationValues = { dispensing_category: string; reimbursement_category: string; injection_role: string };
 type AdjustmentValues = { batch_id: string; quantity_delta_min_unit: number; reason: string };
 type ReversalValues = { reason: string };
 
@@ -72,11 +74,11 @@ type InventoryBatchRow = {
   sellable_quantity_min: number;
   retail_price: number;
 };
-type DrugRow = { id: string; generic_name: string; product_name?: string | null; pinyin_code?: string | null; specification: string; retail_price: number; dispensing_category: string; reimbursement_category: string };
+type DrugRow = { id: string; generic_name: string; product_name?: string | null; pinyin_code?: string | null; specification: string; retail_price: number; dispensing_category: string; reimbursement_category: string; injection_role?: string | null };
 type BatchAllocation = { batch_id: string; batch_number: string; expire_date: string; quantity_min_unit: number; allocation_type: string };
-type DispenseItem = { snapshot_name: string; snapshot_specification: string; quantity_min_unit: number; usage?: string | null; batch_allocations?: BatchAllocation[] };
-type DispenseRow = { id: string; prescription_no: string; patient_id?: string | null; patient_name?: string | null; order_type?: string; items?: DispenseItem[]; total_amount: number; created_at: string; status: string };
-type CatalogRow = { id: string; name: string; genericName: string; pinyinCode?: string | null; dispensingCategory: string; reimbursementCategory: string; quantity: number; reserved: number; batches: number; retailPrice: number; earliestExpiry: string | null; daysUntilExpiry: number | null; hasExpired: boolean; hasExpiring: boolean; expiredBatches: InventoryBatchRow[] };
+type DispenseItem = { id: string; group_id?: string | null; role?: 'SINGLE' | 'SOLVENT' | 'ADDITIVE' | null; snapshot_name: string; snapshot_specification: string; quantity_min_unit: number; usage?: string | null; batch_allocations?: BatchAllocation[] };
+type DispenseRow = { id: string; prescription_no: string; patient_id?: string | null; patient_name?: string | null; order_type?: string; items?: DispenseItem[]; groups?: PrescriptionGroup[]; total_amount: number; created_at: string; status: string };
+type CatalogRow = { id: string; name: string; genericName: string; pinyinCode?: string | null; dispensingCategory: string; reimbursementCategory: string; injectionRole?: string | null; quantity: number; reserved: number; batches: number; retailPrice: number; earliestExpiry: string | null; daysUntilExpiry: number | null; hasExpired: boolean; hasExpiring: boolean; expiredBatches: InventoryBatchRow[] };
 type AdjustmentRow = { id: string; operator_id: string; operator_name?: string | null; reason: string; adjustment_type: string; status: string; created_at: string };
 
 function daysUntilExpiry(value?: string | null): number | null {
@@ -286,6 +288,7 @@ export function PharmacyPage() {
         pinyinCode: drug.pinyin_code,
         dispensingCategory: drug.dispensing_category,
         reimbursementCategory: drug.reimbursement_category,
+        injectionRole: drug.injection_role || 'NONE',
         quantity: 0,
         reserved: 0,
         batches: 0,
@@ -305,6 +308,7 @@ export function PharmacyPage() {
         pinyinCode: null,
         dispensingCategory: 'OTC-GREEN',
         reimbursementCategory: 'CLASS_C',
+        injectionRole: 'NONE',
         quantity: 0,
         reserved: 0,
         batches: 0,
@@ -381,12 +385,17 @@ export function PharmacyPage() {
       title: t('pharmacy.drugsAndQuantity'),
       render: (_: unknown, row: DispenseRow) => row.items?.length ? (
         <div className="dispense-inline-items">
-          {row.items.map((item) => (
-            <div className="dispense-inline-item" key={`${row.id}-${item.snapshot_name}`}>
-              <strong>{item.snapshot_name} × {item.quantity_min_unit}</strong>
-              <span>{item.batch_allocations?.length
-                ? item.batch_allocations.map((batch) => `${batch.batch_number} · ${formatDate(batch.expire_date)} · ${batch.quantity_min_unit}`).join(' / ')
-                : t('pharmacy.noBatchAllocation')}</span>
+          {attachItems(row.groups || [], row.items).map((section, index) => (
+            <div className="dispense-inline-group" key={section.group?.id || `ungrouped-${index}`}>
+              {section.group ? <span className="dispense-inline-group-title">{groupHeaderLabel(section.group)}</span> : null}
+              {section.items.map((item) => (
+                <div className={`dispense-inline-item ${item.role === 'ADDITIVE' ? 'is-additive' : ''}`} key={item.id}>
+                  <strong>{item.snapshot_name} × {item.quantity_min_unit}</strong>
+                  <span>{item.batch_allocations?.length
+                    ? item.batch_allocations.map((batch) => `${batch.batch_number} · ${formatDate(batch.expire_date)} · ${batch.quantity_min_unit}`).join(' / ')
+                    : t('pharmacy.noBatchAllocation')}</span>
+                </div>
+              ))}
             </div>
           ))}
         </div>
@@ -418,7 +427,7 @@ export function PharmacyPage() {
 
   const inventoryColumns = [
     { title: t('pharmacy.drug'), dataIndex: 'name', render: (value: string, row: CatalogRow) => <div><strong>{value}</strong><div className="table-secondary">{row.genericName}</div></div> },
-    { title: t('pharmacy.dispensingCategory'), render: (_: unknown, row: CatalogRow) => <Button type="text" onClick={() => { setSelectedDrug(row); classificationForm.setFieldsValue({ dispensing_category: row.dispensingCategory, reimbursement_category: row.reimbursementCategory }); setClassificationOpen(true); }}><Space size={4}><Tag>{row.dispensingCategory}</Tag><Tag>{t(`pharmacy.${row.reimbursementCategory === 'CLASS_A' ? 'classA' : row.reimbursementCategory === 'CLASS_B' ? 'classB' : 'classC'}`)}</Tag><Pencil size={13} /></Space></Button> },
+    { title: t('pharmacy.dispensingCategory'), render: (_: unknown, row: CatalogRow) => <Button type="text" onClick={() => { setSelectedDrug(row); classificationForm.setFieldsValue({ dispensing_category: row.dispensingCategory, reimbursement_category: row.reimbursementCategory, injection_role: row.injectionRole || 'NONE' }); setClassificationOpen(true); }}><Space size={4}><Tag>{row.dispensingCategory}</Tag><Tag>{t(`pharmacy.${row.reimbursementCategory === 'CLASS_A' ? 'classA' : row.reimbursementCategory === 'CLASS_B' ? 'classB' : 'classC'}`)}</Tag>{row.injectionRole && row.injectionRole !== 'NONE' ? <Tag color={row.injectionRole === 'SOLVENT' ? 'geekblue' : 'cyan'}>{t(row.injectionRole === 'SOLVENT' ? 'pharmacy.injectionRoleSolvent' : 'pharmacy.injectionRoleAdditive')}</Tag> : null}<Pencil size={13} /></Space></Button> },
     { title: t('pharmacy.stockQuantity'), dataIndex: 'quantity', render: (value: number) => <strong>{value}</strong> },
     { title: t('pharmacy.batchCount'), dataIndex: 'batches' },
     {
@@ -530,6 +539,11 @@ export function PharmacyPage() {
     },
   ];
 
+  const groupLabelOf = (row: DispenseRow, item: DispenseItem) => {
+    const group = (row.groups || []).find((candidate) => candidate.id === item.group_id);
+    return group ? groupHeaderLabel(group) : '';
+  };
+
   const dispenseExpanded = (row: DispenseRow) => (
     <div className="dispense-expanded">
       <List
@@ -537,10 +551,10 @@ export function PharmacyPage() {
         dataSource={row.items || []}
         locale={{ emptyText: <EmptyText /> }}
         renderItem={(item: DispenseItem) => (
-          <List.Item>
+          <List.Item className={item.role === 'ADDITIVE' ? 'is-additive' : ''}>
             <List.Item.Meta
               title={`${item.snapshot_name} · ${item.snapshot_specification}`}
-              description={item.usage || t('prescriptions.noUsage')}
+              description={[groupLabelOf(row, item), item.usage || t('prescriptions.noUsage')].filter(Boolean).join(' · ')}
             />
             <div className="dispense-batch-list">
               {(item.batch_allocations || []).map((batch) => (
@@ -681,7 +695,7 @@ export function PharmacyPage() {
       </Modal>
 
       <Modal title={t('pharmacy.editClassification', { name: selectedDrug?.name || '' })} open={classificationOpen} onCancel={() => setClassificationOpen(false)} onOk={() => classificationForm.submit()} okButtonProps={{ disabled: updateClassification.isPending }}>
-        <Form form={classificationForm} layout="vertical" onFinish={(values) => updateClassification.mutate(values)}><Form.Item name="dispensing_category" label={t('pharmacy.dispensingCategory')} rules={[{ required: true }]}><Select options={['OTC-GREEN', 'OTC-RED', 'RX', 'RX-SPIRIT-1', 'RX-SPIRIT-2'].map((value) => ({ value, label: value }))} /></Form.Item><Form.Item name="reimbursement_category" label={t('pharmacy.reimbursementCategory')} rules={[{ required: true }]}><Select options={[{ value: 'CLASS_A', label: t('pharmacy.classA') }, { value: 'CLASS_B', label: t('pharmacy.classB') }, { value: 'CLASS_C', label: t('pharmacy.classC') }]} /></Form.Item></Form>
+        <Form form={classificationForm} layout="vertical" onFinish={(values) => updateClassification.mutate(values)}><Form.Item name="dispensing_category" label={t('pharmacy.dispensingCategory')} rules={[{ required: true }]}><Select options={['OTC-GREEN', 'OTC-RED', 'RX', 'RX-SPIRIT-1', 'RX-SPIRIT-2'].map((value) => ({ value, label: value }))} /></Form.Item><Form.Item name="reimbursement_category" label={t('pharmacy.reimbursementCategory')} rules={[{ required: true }]}><Select options={[{ value: 'CLASS_A', label: t('pharmacy.classA') }, { value: 'CLASS_B', label: t('pharmacy.classB') }, { value: 'CLASS_C', label: t('pharmacy.classC') }]} /></Form.Item><Form.Item name="injection_role" label={t('pharmacy.injectionRole')} tooltip={t('pharmacy.injectionRoleHint')} rules={[{ required: true }]}><Select options={[{ value: 'NONE', label: t('pharmacy.injectionRoleNone') }, { value: 'SOLVENT', label: t('pharmacy.injectionRoleSolvent') }, { value: 'ADDITIVE', label: t('pharmacy.injectionRoleAdditive') }]} /></Form.Item></Form>
       </Modal>
 
       <Modal title={t('pharmacy.adjustTitle', { name: selectedDrug?.name || '' })} open={adjustOpen} onCancel={() => setAdjustOpen(false)} onOk={() => adjustForm.submit()} okButtonProps={{ disabled: adjustInventory.isPending }}>

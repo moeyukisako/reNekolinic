@@ -30,7 +30,16 @@ async def domain_error_handler(request: Request, error: DomainError) -> JSONResp
 
 
 async def validation_error_handler(request: Request, error: RequestValidationError) -> JSONResponse:
-    return error_response(request, "VALIDATION_ERROR", "Request validation failed.", 422, {"errors": error.errors()})
+    """Clean pydantic error dicts: coerce exception objects to strings so they JSON-encode."""
+    cleaned = []
+    for err in error.errors():
+        cleaned_err = dict(err)
+        # error.errors() can embed raw exception instances under `ctx` when
+        # a model_validator raises ValueError. JSON can't serialize those.
+        if "ctx" in cleaned_err and isinstance(cleaned_err["ctx"], dict):
+            cleaned_err["ctx"] = {key: str(value) if isinstance(value, Exception) else value for key, value in cleaned_err["ctx"].items()}
+        cleaned.append(cleaned_err)
+    return error_response(request, "VALIDATION_ERROR", "Request validation failed.", 422, {"errors": cleaned})
 
 
 async def unhandled_error_handler(request: Request, error: Exception) -> JSONResponse:

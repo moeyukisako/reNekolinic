@@ -19,6 +19,7 @@ type DrugValues = {
   retail_price: number;
   dispensing_category: string;
   reimbursement_category: string;
+  injection_role: string;
 };
 
 export function CreateDrugModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -97,6 +98,17 @@ export function CreateDrugModal({ open, onClose }: { open: boolean; onClose: () 
           <Col xs={24} md={12}>
             <Form.Item name="reimbursement_category" label={t('pharmacy.reimbursementCategory', { defaultValue: 'Reimbursement category' })} rules={[{ required: true }]} initialValue="CLASS_C">
               <Select options={[{ value: 'CLASS_A', label: t('pharmacy.classA', { defaultValue: 'Class A' }) }, { value: 'CLASS_B', label: t('pharmacy.classB', { defaultValue: 'Class B' }) }, { value: 'CLASS_C', label: t('pharmacy.classC', { defaultValue: 'Class C' }) }]} />
+            </Form.Item>
+          </Col>
+          <Col xs={24} md={12}>
+            {/* Declared here so the prescription form can filter solvents and
+                routes by data instead of guessing from the specification text. */}
+            <Form.Item name="injection_role" label={t('pharmacy.injectionRole')} tooltip={t('pharmacy.injectionRoleHint')} rules={[{ required: true }]} initialValue="NONE">
+              <Select options={[
+                { value: 'NONE', label: t('pharmacy.injectionRoleNone') },
+                { value: 'SOLVENT', label: t('pharmacy.injectionRoleSolvent') },
+                { value: 'ADDITIVE', label: t('pharmacy.injectionRoleAdditive') },
+              ]} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>

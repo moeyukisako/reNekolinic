@@ -699,15 +699,15 @@ i18n.addResourceBundle('ja-JP', 'translation', {
 
 i18n.addResourceBundle('zh-CN', 'translation', {
   patients: { diagnoses: 'ICD诊断', primaryDiagnosis: '主诊断', secondaryDiagnosis: '副诊断', primaryDiagnosisHint: '第一条诊断固定为主诊断，后续项目为副诊断。', diseaseName: '疾病名称', diagnosisDescription: '诊断说明', addDiagnosis: '添加副诊断', readOnlyRecord: '只读病历', editRecord: '编辑病历', newRecordEditor: '新建病历', recordUnlockedHint: '仅最新病历可编辑；关联处方确认后将锁定。', addenda: '补充/修正记录', noAddenda: '暂无补充说明', addAddendum: '追加补充/修正', addendumContent: '补充/修正内容', addendumPlaceholder: '例如：患者实际右腿疼痛，原文误写为左腿。', addendumPrefix: '补充/修正', recordSaved: '病历已保存', recordSavedDetail: '病历内容已更新。', recordSaveFailed: '病历保存失败', recordSaveFailedDetail: '请检查必填项和ICD诊断快照。', addendumSaved: '补充说明已保存', addendumSavedDetail: '补充/修正已追加到只读病历。' },
-  pharmacy: { dispensingCategory: '药品限定标记', reimbursementCategory: '报销类别', classA: '甲类', classB: '乙类', classC: '丙类', editClassification: '编辑 {{name}} 的药品分类', classificationUpdated: '药品分类已更新', classificationUpdatedDetail: '限定标记和报销类别已保存。', classificationFailed: '药品分类更新失败', classificationFailedDetail: '请检查分类值和操作权限。' },
+  pharmacy: { dispensingCategory: '药品限定标记', reimbursementCategory: '报销类别', classA: '甲类', classB: '乙类', classC: '丙类', editClassification: '编辑 {{name}} 的药品分类', classificationUpdated: '药品分类已更新', classificationUpdatedDetail: '限定标记和报销类别已保存。', classificationFailed: '药品分类更新失败', classificationFailedDetail: '请检查分类值和操作权限。', injectionRole: '注射属性', injectionRoleHint: '决定该药品能否出现在输液组：溶媒为大容量注射液（如 0.9% 氯化钠 250ml），配药为需要溶媒或可直接肌注/静推的注射剂。', injectionRoleNone: '非注射剂', injectionRoleSolvent: '溶媒（大容量注射液）', injectionRoleAdditive: '注射剂 / 配药' },
 }, true, true);
 i18n.addResourceBundle('en-US', 'translation', {
   patients: { diagnoses: 'ICD diagnoses', primaryDiagnosis: 'Primary diagnosis', secondaryDiagnosis: 'Secondary diagnosis', primaryDiagnosisHint: 'The first diagnosis is primary; later entries are secondary diagnoses.', diseaseName: 'Disease name', diagnosisDescription: 'Description', addDiagnosis: 'Add secondary diagnosis', readOnlyRecord: 'Read-only medical record', editRecord: 'Edit medical record', newRecordEditor: 'New medical record', recordUnlockedHint: 'Only the latest record is editable; confirming a linked prescription locks it.', addenda: 'Addenda', noAddenda: 'No addenda', addAddendum: 'Add supplement/correction', addendumContent: 'Supplement/correction', addendumPlaceholder: 'Example: The patient reported right-leg pain; left-leg was entered in error.', addendumPrefix: 'Supplement/correction', recordSaved: 'Medical record saved', recordSavedDetail: 'The medical record was updated.', recordSaveFailed: 'Medical record save failed', recordSaveFailedDetail: 'Check required fields and ICD snapshots.', addendumSaved: 'Addendum saved', addendumSavedDetail: 'The supplement/correction was appended to the read-only record.' },
-  pharmacy: { dispensingCategory: 'Dispensing category', reimbursementCategory: 'Reimbursement category', classA: 'Class A', classB: 'Class B', classC: 'Class C', editClassification: 'Edit classification for {{name}}', classificationUpdated: 'Drug classification updated', classificationUpdatedDetail: 'The dispensing and reimbursement categories were saved.', classificationFailed: 'Classification update failed', classificationFailedDetail: 'Check the category values and permissions.' },
+  pharmacy: { dispensingCategory: 'Dispensing category', reimbursementCategory: 'Reimbursement category', classA: 'Class A', classB: 'Class B', classC: 'Class C', editClassification: 'Edit classification for {{name}}', classificationUpdated: 'Drug classification updated', classificationUpdatedDetail: 'The dispensing and reimbursement categories were saved.', classificationFailed: 'Classification update failed', classificationFailedDetail: 'Check the category values and permissions.', injectionRole: 'Injection role', injectionRoleHint: 'Controls whether the drug can appear in an infusion group. Solvent = large-volume injection carrier (e.g. 0.9% NaCl 250 ml). Injectable = needs a carrier, or is given IM / IV push.', injectionRoleNone: 'Not injectable', injectionRoleSolvent: 'Solvent (large-volume injection)', injectionRoleAdditive: 'Injectable / additive' },
 }, true, true);
 i18n.addResourceBundle('ja-JP', 'translation', {
   patients: { diagnoses: 'ICD診断', primaryDiagnosis: '主診断', secondaryDiagnosis: '副診断', primaryDiagnosisHint: '最初の診断は主診断で、以降は副診断です。', diseaseName: '病名', diagnosisDescription: '診断説明', addDiagnosis: '副診断を追加', readOnlyRecord: '読み取り専用診療記録', editRecord: '診療記録を編集', newRecordEditor: '診療記録を作成', recordUnlockedHint: '最新の診療記録のみ編集でき、関連処方の確認後はロックされます。', addenda: '追記・訂正', noAddenda: '追記はありません', addAddendum: '追記・訂正を追加', addendumContent: '追記・訂正内容', addendumPlaceholder: '例：実際は右脚の痛みで、左脚という記載は誤りでした。', addendumPrefix: '追記・訂正', recordSaved: '診療記録を保存しました', recordSavedDetail: '内容を更新しました。', recordSaveFailed: '保存に失敗しました', recordSaveFailedDetail: '必須項目とICDスナップショットを確認してください。', addendumSaved: '追記を保存しました', addendumSavedDetail: '読み取り専用記録に追記・訂正を追加しました。' },
-  pharmacy: { dispensingCategory: '医薬品区分', reimbursementCategory: '償還区分', classA: '甲類', classB: '乙類', classC: '丙類', editClassification: '{{name}} の医薬品区分を編集', classificationUpdated: '医薬品区分を更新しました', classificationUpdatedDetail: '医薬品区分と償還区分を保存しました。', classificationFailed: '区分の更新に失敗しました', classificationFailedDetail: '区分と権限を確認してください。' },
+  pharmacy: { dispensingCategory: '医薬品区分', reimbursementCategory: '償還区分', classA: '甲類', classB: '乙類', classC: '丙類', editClassification: '{{name}} の医薬品区分を編集', classificationUpdated: '医薬品区分を更新しました', classificationUpdatedDetail: '医薬品区分と償還区分を保存しました。', classificationFailed: '区分の更新に失敗しました', classificationFailedDetail: '区分と権限を確認してください。', injectionRole: '注射区分', injectionRoleHint: '点滴グループに使用できるかを決めます。溶媒＝大容量注射液（例：0.9% 塩化ナトリウム 250ml）、注射剤＝溶媒が必要、または筋注・静注が可能な製剤。', injectionRoleNone: '非注射剤', injectionRoleSolvent: '溶媒（大容量注射液）', injectionRoleAdditive: '注射剤 / 混注薬' },
 }, true, true);
 
 i18n.addResourceBundle('zh-CN', 'translation', { settings: { permissionLabels: { retail_order_read: '查看零售单', retail_order_create: '创建零售单', medical_record_update: '编辑病历与追加补充说明' } } }, true, true);
@@ -971,6 +971,51 @@ i18n.addResourceBundle('ja-JP', 'translation', {
 i18n.addResourceBundle('ja-JP', 'translation', {
   prescriptions: { refundPending: '\u8fd4\u54c1\u30fb\u8fd4\u91d1\u306e\u78ba\u5b9a\u5f85\u3061\u3067\u3059' },
   payments: { rejectRefund: '\u8fd4\u91d1\u3092\u62d2\u5426', rejectionReason: '\u62d2\u5426\u7406\u7531', refundRejected: '\u8fd4\u91d1\u3092\u62d2\u5426\u3057\u307e\u3057\u305f', refundRejectFailed: '\u8fd4\u91d1\u306e\u62d2\u5426\u306b\u5931\u6557\u3057\u307e\u3057\u305f' },
+}, true, true);
+
+i18n.addResourceBundle('zh-CN', 'translation', {
+  prescriptions: {
+    groupNo: '第 {{no}} 组', groupTypeInfusion: '输液', groupTypeSingle: '单药', daysShort: '{{count}}天', dripRateShort: '{{rate}}滴/分',
+    singleDrugs: '常规用药', infusionGroups: '输液组', addInfusionGroup: '添加输液组', duplicateGroup: '复制该组', removeGroup: '删除该组',
+    solvent: '溶媒', additive: '配药', addAdditive: '添加配药', selectSolvent: '选择溶媒（大容量注射液）', selectAdditive: '选择配药',
+    dosePerAdmin: '单次剂量', routeField: '给药途径', frequencyField: '频次', days: '天数', dripRate: '滴速', groupNote: '备注',
+    computedTotal: '合计 {{count}} 最小单位', groupTotal: '本组合计 {{amount}}', groupsRequired: '请至少添加一组用药',
+    solventRequired: '输液组必须包含一个溶媒', doseRequired: '请填写单次剂量', noGroups: '暂无用药',
+    groupsRequiredDetail: '请先点击"添加药品"或"添加输液组"，处方不能为空。', emptyGroupDetail: '存在未选择药品的用药组，请补全或删除。',
+    incompleteForm: '处方信息不完整', incompleteFormDetail: '请检查标红的必填项后再提交。',
+    route: { IV_DRIP: '静脉滴注', IV_PUSH: '静脉注射', IM: '肌肉注射', PO: '口服', EXTERNAL: '外用', INHALE: '雾化吸入', OTHER: '其他' },
+    frequency: { QD: '每日一次', BID: '每日两次', TID: '每日三次', QID: '每日四次', Q12H: '每12小时', Q8H: '每8小时', Q6H: '每6小时', QOD: '隔日一次', QN: '每晚一次', PRN: '必要时', STAT: '立即' },
+  },
+}, true, true);
+
+i18n.addResourceBundle('en-US', 'translation', {
+  prescriptions: {
+    groupNo: 'Group {{no}}', groupTypeInfusion: 'Infusion', groupTypeSingle: 'Single drug', daysShort: '{{count}} days', dripRateShort: '{{rate}} gtt/min',
+    singleDrugs: 'Regular medication', infusionGroups: 'Infusion groups', addInfusionGroup: 'Add infusion group', duplicateGroup: 'Duplicate group', removeGroup: 'Remove group',
+    solvent: 'Solvent', additive: 'Additive', addAdditive: 'Add additive', selectSolvent: 'Select solvent (large-volume injection)', selectAdditive: 'Select additive',
+    dosePerAdmin: 'Dose per administration', routeField: 'Route', frequencyField: 'Frequency', days: 'Days', dripRate: 'Drip rate', groupNote: 'Note',
+    computedTotal: 'Total {{count}} minimum units', groupTotal: 'Group total {{amount}}', groupsRequired: 'Add at least one medication group',
+    solventRequired: 'An infusion group needs exactly one solvent', doseRequired: 'Dose per administration is required', noGroups: 'No medication',
+    groupsRequiredDetail: 'Use "Add drug" or "Add infusion group" first — a prescription cannot be empty.', emptyGroupDetail: 'A group has no drug selected. Complete or remove it.',
+    incompleteForm: 'Prescription is incomplete', incompleteFormDetail: 'Check the highlighted required fields and submit again.',
+    route: { IV_DRIP: 'IV drip', IV_PUSH: 'IV push', IM: 'Intramuscular', PO: 'Oral', EXTERNAL: 'External', INHALE: 'Nebulised', OTHER: 'Other' },
+    frequency: { QD: 'Once daily', BID: 'Twice daily', TID: 'Three times daily', QID: 'Four times daily', Q12H: 'Every 12 h', Q8H: 'Every 8 h', Q6H: 'Every 6 h', QOD: 'Every other day', QN: 'Every night', PRN: 'As needed', STAT: 'Immediately' },
+  },
+}, true, true);
+
+i18n.addResourceBundle('ja-JP', 'translation', {
+  prescriptions: {
+    groupNo: '第 {{no}} 群', groupTypeInfusion: '点滴', groupTypeSingle: '単剤', daysShort: '{{count}}日分', dripRateShort: '{{rate}}滴/分',
+    singleDrugs: '通常薬剤', infusionGroups: '点滴グループ', addInfusionGroup: '点滴グループを追加', duplicateGroup: 'このグループを複製', removeGroup: 'このグループを削除',
+    solvent: '溶媒', additive: '混注薬', addAdditive: '混注薬を追加', selectSolvent: '溶媒を選択（大容量注射液）', selectAdditive: '混注薬を選択',
+    dosePerAdmin: '1回量', routeField: '投与経路', frequencyField: '用法回数', days: '日数', dripRate: '滴下速度', groupNote: '備考',
+    computedTotal: '合計 {{count}} 最小単位', groupTotal: 'グループ合計 {{amount}}', groupsRequired: '少なくとも1グループを追加してください',
+    solventRequired: '点滴グループには溶媒を1つ含める必要があります', doseRequired: '1回量を入力してください', noGroups: '薬剤なし',
+    groupsRequiredDetail: 'まず「薬剤を追加」または「点滴グループを追加」を押してください。処方を空にはできません。', emptyGroupDetail: '薬剤が未選択のグループがあります。入力または削除してください。',
+    incompleteForm: '処方内容が未完成です', incompleteFormDetail: '赤く表示された必須項目を確認してから送信してください。',
+    route: { IV_DRIP: '点滴静注', IV_PUSH: '静脈注射', IM: '筋肉注射', PO: '経口', EXTERNAL: '外用', INHALE: 'ネブライザー', OTHER: 'その他' },
+    frequency: { QD: '1日1回', BID: '1日2回', TID: '1日3回', QID: '1日4回', Q12H: '12時間毎', Q8H: '8時間毎', Q6H: '6時間毎', QOD: '隔日', QN: '毎晩', PRN: '必要時', STAT: '直ちに' },
+  },
 }, true, true);
 
 export default i18n;

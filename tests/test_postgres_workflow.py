@@ -313,6 +313,134 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert next(row for row in fefo_batches if row["id"] == fefo_purchase["items"][0]["batch_id"])["reserved_quantity_min"] == 0
         request("POST", f"/api/v1/prescriptions/{fefo_rx['id']}/cancel", nurse_token, 204, json={"reason": "FEFO allocation verification"})
 
+        solvent = request(
+            "POST",
+            "/api/v1/inventory/drugs",
+            admin_token,
+            201,
+            json={
+                "generic_name": f"Workflow Solvent {suffix}",
+                "product_name": "Workflow Glucose Injection",
+                "manufacturer_name": "Nekolinic Test Manufacturer",
+                "pinyin_code": "WFSOLV",
+                "dosage_form": "injection",
+                "package_unit": "case",
+                "min_unit": "bottle",
+                "package_size": 10,
+                "specification": "250ml:12.5g",
+                "injection_role": "SOLVENT",
+            },
+        ).json()
+        solvent_id = solvent["id"]
+        assert solvent["injection_role"] == "SOLVENT"
+        request("PATCH", f"/api/v1/inventory/drugs/{solvent_id}/retail-price", admin_token, 200, json={"retail_price": "3.00"})
+        # An additive must itself be declared injectable; a tablet is refused below.
+        additive = request(
+            "POST",
+            "/api/v1/inventory/drugs",
+            admin_token,
+            201,
+            json={
+                "generic_name": f"Workflow Additive {suffix}",
+                "product_name": "Workflow Cefixime For Injection",
+                "manufacturer_name": "Nekolinic Test Manufacturer",
+                "pinyin_code": "WFADDV",
+                "dosage_form": "powder for injection",
+                "package_unit": "box",
+                "min_unit": "vial",
+                "package_size": 10,
+                "specification": "1g",
+                "injection_role": "ADDITIVE",
+            },
+        ).json()
+        additive_id = additive["id"]
+        request("PATCH", f"/api/v1/inventory/drugs/{additive_id}/retail-price", admin_token, 200, json={"retail_price": "8.00"})
+        request(
+            "POST",
+            "/api/v1/purchase-receipts",
+            nurse_token,
+            201,
+            json={
+                "receipt_no": f"WF-SOLV-{suffix}",
+                "supplier_name": "Solvent Supplier",
+                "items": [
+                    {
+                        "drug_id": solvent_id,
+                        "new_batch": {"batch_number": f"WF-SOLV-BATCH-{suffix}", "expire_date": "2035-06-01"},
+                        "quantity_min_unit": 20,
+                        "unit_price": "1.50",
+                    },
+                    {
+                        "drug_id": additive_id,
+                        "new_batch": {"batch_number": f"WF-ADDV-BATCH-{suffix}", "expire_date": "2035-06-01"},
+                        "quantity_min_unit": 20,
+                        "unit_price": "4.00",
+                    },
+                ],
+            },
+        )
+        # Two infusion bottles sharing one solvent: grouping must survive the round trip
+        # and the repeated solvent must aggregate into a single stock requirement.
+        infusion_group = {
+            "group_type": "INFUSION",
+            "route": "IV_DRIP",
+            "frequency": "QD",
+            "days": 2,
+            "drip_rate": 60,
+            "items": [
+                {"drug_id": solvent_id, "quantity_min_unit": 2, "dose_per_admin": 1, "role": "SOLVENT"},
+                {"drug_id": additive_id, "quantity_min_unit": 4, "dose_per_admin": 2, "role": "ADDITIVE"},
+            ],
+        }
+        infusion_rx = request(
+            "POST",
+            "/api/v1/prescriptions",
+            doc_token,
+            201,
+            json={
+                "prescription_no": f"WF-INFUSION-{suffix}",
+                "patient_id": patient_id,
+                "groups": [infusion_group, {"group_type": "SINGLE", "route": "PO", "frequency": "TID", "days": 1, "items": [{"drug_id": drug_id, "quantity_min_unit": 3, "dose_per_admin": 1}]}],
+            },
+        ).json()
+        infusion_detail = request("GET", f"/api/v1/prescriptions/{infusion_rx['id']}", doc_token, 200).json()
+        assert [group["group_no"] for group in infusion_detail["groups"]] == [1, 2]
+        assert infusion_detail["groups"][0]["group_type"] == "INFUSION"
+        assert infusion_detail["groups"][0]["drip_rate"] == 60
+        assert [item["role"] for item in infusion_detail["groups"][0]["items"]] == ["SOLVENT", "ADDITIVE"]
+        assert infusion_detail["groups"][1]["group_type"] == "SINGLE"
+        assert sum(len(group["items"]) for group in infusion_detail["groups"]) == len(infusion_detail["items"])
+        request("POST", f"/api/v1/prescriptions/{infusion_rx['id']}/confirm", doc_token, 200)
+        infusion_batches = request("GET", f"/api/v1/inventory/drugs/{solvent_id}/batches", admin_token, 200).json()["items"]
+        assert sum(row["reserved_quantity_min"] for row in infusion_batches) == 2
+        rejected_infusion = client.post(
+            "/api/v1/prescriptions",
+            headers=auth_headers(doc_token),
+            json={
+                "prescription_no": f"WF-INFUSION-BAD-{suffix}",
+                "patient_id": patient_id,
+                "groups": [{**infusion_group, "items": [{"drug_id": additive_id, "quantity_min_unit": 4, "dose_per_admin": 2, "role": "ADDITIVE"}]}],
+            },
+        )
+        assert rejected_infusion.status_code == 422
+        # A tablet has injection_role NONE, so it cannot ride in a drip even
+        # though the payload shape itself is valid.
+        oral_in_drip = client.post(
+            "/api/v1/prescriptions",
+            headers=auth_headers(doc_token),
+            json={
+                "prescription_no": f"WF-INFUSION-ORAL-{suffix}",
+                "patient_id": patient_id,
+                "groups": [{**infusion_group, "items": [
+                    {"drug_id": solvent_id, "quantity_min_unit": 2, "dose_per_admin": 1, "role": "SOLVENT"},
+                    {"drug_id": drug_id, "quantity_min_unit": 2, "dose_per_admin": 1, "role": "ADDITIVE"},
+                ]}],
+            },
+        )
+        assert oral_in_drip.status_code == 422
+        assert oral_in_drip.json()["error"]["code"] == "INVALID_REQUEST"
+        request("POST", f"/api/v1/prescriptions/{infusion_rx['id']}/cancel", nurse_token, 204, json={"reason": "Infusion grouping verification"})
+
         prescription = request(
             "POST",
             "/api/v1/prescriptions",

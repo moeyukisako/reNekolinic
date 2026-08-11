@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
@@ -7,18 +8,18 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_database_session, require_any_permission, require_permission
-from app.api.schemas.prescription_schemas import DispensePrescriptionResponse, PrescriptionCreateRequest, PrescriptionDetailResponse, PrescriptionItemResponse, PrescriptionResponse, PrescriptionUpdateRequest
+from app.api.schemas.prescription_schemas import DispensePrescriptionResponse, PrescriptionCreateRequest, PrescriptionDetailResponse, PrescriptionGroupCreateRequest, PrescriptionGroupResponse, PrescriptionItemResponse, PrescriptionResponse, PrescriptionUpdateRequest
 from app.api.schemas.payment_schemas import PrescriptionCancellationRequest
 from app.api.schemas.return_schemas import PatientReturnRequest, PatientReturnResponse, PaymentRefundOrderResponse, PrescriptionRefundRequest
 from app.api.schemas.pagination_schemas import PageResponse
 from app.application.services.dispense_service import DispensePrescriptionService
 from app.infrastructure.repositories.sqla_inventory_repo import SqlAlchemyInventoryRepository
 from app.infrastructure.repositories.sqla_prescription_repo import SqlAlchemyPrescriptionRepository
-from app.domain.prescriptions import PrescriptionStatus, assert_cancellation_reason
+from app.domain.prescriptions import PrescriptionGroupType, PrescriptionItemRole, PrescriptionStatus, assert_cancellation_reason
 from app.domain.access import PERM_DRUG_DISPENSE, PERM_PRESCRIPTION_CANCEL, PERM_PRESCRIPTION_CREATE, PERM_PRESCRIPTION_READ, PERM_PRESCRIPTION_RETURN, PERM_RETAIL_ORDER_CREATE
 from app.domain.exceptions import InvalidRequestError, InvalidStateTransitionError, OutOfStockError, PatientNotFoundError, ResourceNotFoundError
 from app.infrastructure.database.models import InventoryBatch, InventoryTransaction, PatientReturn, PatientReturnItem, PaymentOrder, PaymentRefundOrder, PrescriptionReservation
-from app.infrastructure.database.models import Drug, MedicalRecord, Patient, Prescription, PrescriptionItem, User
+from app.infrastructure.database.models import Drug, MedicalRecord, Patient, Prescription, PrescriptionGroup, PrescriptionItem, User
 from app.shared.ids import uuid7
 from app.application.workflow_service import cancel_tasks_for_aggregate, create_task, notify_event, record_event, resolve_tasks_for_aggregate
 
@@ -55,28 +56,56 @@ def _prescription_item_allocations(session: Session, item_ids: list[UUID]) -> di
     return allocations
 
 
+def _ordered_items_query():
+    """Items in clinical reading order: by group number, solvent before additives."""
+    return (
+        select(PrescriptionItem)
+        .outerjoin(PrescriptionGroup, PrescriptionGroup.id == PrescriptionItem.group_id)
+        .order_by(PrescriptionGroup.group_no.nulls_last(), PrescriptionItem.role.desc(), PrescriptionItem.id)
+    )
+
+
+def _grouped_payloads(session: Session, prescription_ids: list[UUID], item_payloads_by_prescription: dict[UUID, list[dict]]) -> dict[UUID, list[dict]]:
+    """Nest item payloads under their group, ordered by group number then solvent first."""
+    groups_by_prescription: dict[UUID, list[dict]] = {identifier: [] for identifier in prescription_ids}
+    if not prescription_ids:
+        return groups_by_prescription
+    groups = session.scalars(
+        select(PrescriptionGroup)
+        .where(PrescriptionGroup.prescription_id.in_(prescription_ids))
+        .order_by(PrescriptionGroup.prescription_id, PrescriptionGroup.group_no)
+    ).all()
+    for group in groups:
+        items = [payload for payload in item_payloads_by_prescription.get(group.prescription_id, []) if payload.get("group_id") == group.id]
+        groups_by_prescription[group.prescription_id].append({**PrescriptionGroupResponse.model_validate(group).model_dump(exclude={"items"}), "items": items})
+    return groups_by_prescription
+
+
 def _prescription_detail(session: Session, prescription: Prescription) -> PrescriptionDetailResponse:
-    items = list(session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id).order_by(PrescriptionItem.id)).all())
+    items = list(session.scalars(_ordered_items_query().where(PrescriptionItem.prescription_id == prescription.id)).all())
     allocations = _prescription_item_allocations(session, [item.id for item in items])
     patient_name = session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id)) if prescription.patient_id else None
     doctor_name = session.scalar(select(User.real_name).where(User.id == prescription.doctor_id))
     payment = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription.id).order_by(PaymentOrder.created_at.desc()))
-    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "patient_name": patient_name, "doctor_name": doctor_name, "payment_id": payment.id if payment else None, "payment_status": payment.status if payment else None, "items": [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items]})
+    item_payloads = [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items]
+    groups = _grouped_payloads(session, [prescription.id], {prescription.id: item_payloads})[prescription.id]
+    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "patient_name": patient_name, "doctor_name": doctor_name, "payment_id": payment.id if payment else None, "payment_status": payment.status if payment else None, "items": item_payloads, "groups": groups})
 
 
 def _prescription_details(session: Session, prescriptions: list[Prescription]) -> list[PrescriptionDetailResponse]:
     if not prescriptions:
         return []
     prescription_ids = [prescription.id for prescription in prescriptions]
-    items = session.scalars(
-        select(PrescriptionItem)
-        .where(PrescriptionItem.prescription_id.in_(prescription_ids))
-        .order_by(PrescriptionItem.prescription_id, PrescriptionItem.id)
-    ).all()
+    items = session.scalars(_ordered_items_query().where(PrescriptionItem.prescription_id.in_(prescription_ids))).all()
     items_by_prescription: dict[UUID, list[PrescriptionItem]] = {identifier: [] for identifier in prescription_ids}
     for item in items:
         items_by_prescription[item.prescription_id].append(item)
     allocations = _prescription_item_allocations(session, [item.id for item in items])
+    item_payloads_by_prescription = {
+        identifier: [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items_by_prescription[identifier]]
+        for identifier in prescription_ids
+    }
+    groups_by_prescription = _grouped_payloads(session, prescription_ids, item_payloads_by_prescription)
     payments = {
         payment.prescription_id: payment
         for payment in session.scalars(
@@ -91,7 +120,8 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
                 "doctor_name": session.scalar(select(User.real_name).where(User.id == prescription.doctor_id)),
                 "payment_id": payments.get(prescription.id).id if payments.get(prescription.id) else None,
                 "payment_status": payments.get(prescription.id).status if payments.get(prescription.id) else None,
-                "items": [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items_by_prescription[prescription.id]],
+                "items": item_payloads_by_prescription[prescription.id],
+                "groups": groups_by_prescription[prescription.id],
             }
         )
         for prescription in prescriptions
@@ -131,6 +161,80 @@ def _patient_return_response(session: Session, return_order: PatientReturn) -> P
             ],
         }
     )
+
+
+def _load_orderable_drugs(session: Session, groups: list[PrescriptionGroupCreateRequest]) -> dict[UUID, Drug]:
+    drug_ids = {item.drug_id for group in groups for item in group.items}
+    drugs = {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_(drug_ids), Drug.is_active.is_(True))).all()}
+    if len(drugs) != len(drug_ids):
+        raise ResourceNotFoundError("One or more drugs do not exist or are inactive.")
+    _assert_injection_roles(groups, drugs)
+    return drugs
+
+
+def _assert_injection_roles(groups: list[PrescriptionGroupCreateRequest], drugs: dict[UUID, Drug]) -> None:
+    """An infusion bottle may only hold declared injectables.
+
+    The order form filters the drug pickers by Drug.injection_role, but that is
+    a convenience; the rule is enforced here so a hand-written payload cannot
+    put an oral tablet into a drip.
+    """
+    for group in groups:
+        if group.group_type is not PrescriptionGroupType.INFUSION:
+            continue
+        for item in group.items:
+            role = drugs[item.drug_id].injection_role
+            if item.role is PrescriptionItemRole.SOLVENT and role != "SOLVENT":
+                raise InvalidRequestError("The solvent of an infusion group must be a drug marked as a solvent.")
+            if item.role is PrescriptionItemRole.ADDITIVE and role == "NONE":
+                raise InvalidRequestError("Only injectable drugs can be added to an infusion group.")
+
+
+def _group_quantities(groups: list[PrescriptionGroupCreateRequest]) -> dict[UUID, int]:
+    """Total minimum units per drug across every group, since a drug may repeat."""
+    quantities: dict[UUID, int] = {}
+    for group in groups:
+        for item in group.items:
+            quantities[item.drug_id] = quantities.get(item.drug_id, 0) + item.quantity_min_unit
+    return quantities
+
+
+def _write_groups(session: Session, prescription: Prescription, groups: list[PrescriptionGroupCreateRequest], drugs: dict[UUID, Drug]) -> Decimal:
+    """Persist groups and their items in order, returning the order total."""
+    total = Decimal(0)
+    for group_no, group in enumerate(groups, start=1):
+        record = PrescriptionGroup(
+            prescription_id=prescription.id,
+            group_no=group_no,
+            group_type=group.group_type.value,
+            route=group.route,
+            frequency=group.frequency,
+            days=group.days,
+            drip_rate=group.drip_rate,
+            group_note=group.group_note,
+        )
+        session.add(record)
+        session.flush()
+        for item in group.items:
+            drug = drugs[item.drug_id]
+            price = drug.retail_price
+            total += price * item.quantity_min_unit
+            role = item.role.value if item.role else None
+            session.add(
+                PrescriptionItem(
+                    prescription_id=prescription.id,
+                    group_id=record.id,
+                    drug_id=drug.id,
+                    quantity_min_unit=item.quantity_min_unit,
+                    role=role,
+                    dose_per_admin=item.dose_per_admin,
+                    snapshot_unit_price=price,
+                    snapshot_name=drug.product_name or drug.generic_name,
+                    snapshot_specification=drug.specification,
+                    usage=item.usage,
+                )
+            )
+    return total
 
 
 def _assert_drug_stock(session: Session, quantities: dict[UUID, int]) -> None:
@@ -258,23 +362,12 @@ def create_prescription(request: Request, payload: PrescriptionCreateRequest, se
         raise InvalidRequestError("Prescriptions can only be created for the patient's latest medical record.")
     if session.scalar(select(MedicalRecord.id).where(MedicalRecord.id == medical_record_id, MedicalRecord.patient_id == payload.patient_id)) is None:
         raise InvalidRequestError("A prescription must be linked to a medical record for this patient.")
-    drug_ids = [item.drug_id for item in payload.items]
-    if len(drug_ids) != len(set(drug_ids)):
-        raise InvalidRequestError("Each drug may appear only once in an order.")
-    drugs = {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_(drug_ids), Drug.is_active.is_(True))).all()}
-    if len(drugs) != len(set(drug_ids)):
-        raise ResourceNotFoundError("One or more drugs do not exist or are inactive.")
-    _assert_drug_stock(session, {drug_id: sum(item.quantity_min_unit for item in payload.items if item.drug_id == drug_id) for drug_id in set(drug_ids)})
+    drugs = _load_orderable_drugs(session, payload.groups)
+    _assert_drug_stock(session, _group_quantities(payload.groups))
     prescription = Prescription(prescription_no=payload.prescription_no, patient_id=payload.patient_id, medical_record_id=medical_record_id, doctor_id=doctor.id, status=PrescriptionStatus.DRAFT.value, usage_summary=payload.usage_summary, metadata_=payload.metadata, total_amount=0)
     session.add(prescription)
     session.flush()
-    total = 0
-    for item in sorted(payload.items, key=lambda value: str(value.drug_id)):
-        drug = drugs[item.drug_id]
-        price = drug.retail_price
-        total += price * item.quantity_min_unit
-        session.add(PrescriptionItem(prescription_id=prescription.id, drug_id=drug.id, quantity_min_unit=item.quantity_min_unit, snapshot_unit_price=price, snapshot_name=drug.product_name or drug.generic_name, snapshot_specification=drug.specification, usage=item.usage))
-    prescription.total_amount = total
+    prescription.total_amount = _write_groups(session, prescription, payload.groups, drugs)
     session.commit()
     session.refresh(prescription)
     return prescription
@@ -310,23 +403,15 @@ def update_prescription(request: Request, prescription_id: UUID, payload: Prescr
         raise ResourceNotFoundError("Prescription does not exist or is not accessible.")
     if prescription.status != PrescriptionStatus.DRAFT.value:
         raise InvalidStateTransitionError("Only draft prescriptions can be edited.")
-    drug_ids = [item.drug_id for item in payload.items]
-    if len(drug_ids) != len(set(drug_ids)):
-        raise InvalidRequestError("Each drug may appear only once in an order.")
-    drugs = {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_(drug_ids), Drug.is_active.is_(True))).all()}
-    if len(drugs) != len({item.drug_id for item in payload.items}):
-        raise ResourceNotFoundError("One or more drugs do not exist or are inactive.")
-    _assert_drug_stock(session, {drug_id: sum(item.quantity_min_unit for item in payload.items if item.drug_id == drug_id) for drug_id in {item.drug_id for item in payload.items}})
+    drugs = _load_orderable_drugs(session, payload.groups)
+    _assert_drug_stock(session, _group_quantities(payload.groups))
+    # Items reference groups, so items go first; a draft holds no reservations yet.
     session.query(PrescriptionItem).filter(PrescriptionItem.prescription_id == prescription.id).delete(synchronize_session=False)
-    total = 0
-    for item in sorted(payload.items, key=lambda value: str(value.drug_id)):
-        drug = drugs[item.drug_id]
-        price = drug.retail_price
-        total += price * item.quantity_min_unit
-        session.add(PrescriptionItem(prescription_id=prescription.id, drug_id=drug.id, quantity_min_unit=item.quantity_min_unit, snapshot_unit_price=price, snapshot_name=drug.product_name or drug.generic_name, snapshot_specification=drug.specification, usage=item.usage))
+    session.query(PrescriptionGroup).filter(PrescriptionGroup.prescription_id == prescription.id).delete(synchronize_session=False)
+    session.flush()
     prescription.usage_summary = payload.usage_summary
     prescription.metadata_ = payload.metadata
-    prescription.total_amount = total
+    prescription.total_amount = _write_groups(session, prescription, payload.groups, drugs)
     session.commit()
     session.refresh(prescription)
     return _prescription_detail(session, prescription)

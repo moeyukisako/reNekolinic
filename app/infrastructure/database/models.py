@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint, text, UUID as SqlUUID
+from sqlalchemy import BigInteger, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, Numeric, String, UniqueConstraint, text, UUID as SqlUUID
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -135,10 +135,16 @@ class Drug(MutableRecordMixin, Base):
     retail_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False, server_default=text("0"))
     dispensing_category: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'OTC-GREEN'"))
     reimbursement_category: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'CLASS_C'"))
+    # How the drug may be administered. NONE = not injectable (oral/external/inhaled).
+    # SOLVENT = large-volume injection usable as an infusion carrier.
+    # ADDITIVE = injectable that is added to a carrier or given IM/IV push.
+    # Declared once per SKU so the prescription form never has to guess from text.
+    injection_role: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'NONE'"))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"), nullable=False)
     __table_args__ = (
         CheckConstraint("package_size > 0", name="drug_package_size_positive"),
         CheckConstraint("retail_price >= 0", name="drug_retail_price_nonnegative"),
+        CheckConstraint("injection_role IN ('NONE', 'SOLVENT', 'ADDITIVE')", name="drug_injection_role_valid"),
         CheckConstraint("dispensing_category IN ('OTC-GREEN', 'OTC-RED', 'RX', 'RX-SPIRIT-1', 'RX-SPIRIT-2')", name="drug_dispensing_category_valid"),
         CheckConstraint("reimbursement_category IN ('CLASS_A', 'CLASS_B', 'CLASS_C')", name="drug_reimbursement_category_valid"),
         UniqueConstraint("generic_name", "manufacturer_name", "dosage_form", "specification", "package_unit", "min_unit", "package_size", name="drug_sku_identity"),
@@ -183,16 +189,45 @@ class Prescription(MutableRecordMixin, Base):
     )
 
 
+class PrescriptionGroup(MutableRecordMixin, Base):
+    """One administration set inside a prescription: a single drug, or an infusion bottle."""
+
+    __tablename__ = "prescription_groups"
+    prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    group_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    group_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    route: Mapped[str | None] = mapped_column(String(30))
+    frequency: Mapped[str | None] = mapped_column(String(20))
+    days: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    drip_rate: Mapped[int | None] = mapped_column(Integer)
+    group_note: Mapped[str | None] = mapped_column(String(255))
+    __table_args__ = (
+        UniqueConstraint("prescription_id", "group_no", name="prescription_group_no_unique"),
+        CheckConstraint("group_type IN ('SINGLE', 'INFUSION')", name="prescription_group_type_valid"),
+        CheckConstraint("group_no > 0", name="prescription_group_no_positive"),
+        CheckConstraint("days > 0", name="prescription_group_days_positive"),
+        CheckConstraint("drip_rate IS NULL OR drip_rate > 0", name="prescription_group_drip_rate_positive"),
+    )
+
+
 class PrescriptionItem(MutableRecordMixin, Base):
     __tablename__ = "prescription_items"
     prescription_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    group_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("prescription_groups.id", ondelete="RESTRICT"), nullable=True, index=True)
     drug_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("drugs.id", ondelete="RESTRICT"), nullable=False)
     quantity_min_unit: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    role: Mapped[str | None] = mapped_column(String(20))
+    dose_per_admin: Mapped[int | None] = mapped_column(BigInteger)
     snapshot_unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
     snapshot_name: Mapped[str] = mapped_column(String(100), nullable=False)
     snapshot_specification: Mapped[str] = mapped_column(String(100), nullable=False)
     usage: Mapped[str | None] = mapped_column(String(255))
-    __table_args__ = (CheckConstraint("quantity_min_unit > 0", name="prescription_item_quantity_positive"), CheckConstraint("snapshot_unit_price >= 0", name="prescription_item_price_nonnegative"))
+    __table_args__ = (
+        CheckConstraint("quantity_min_unit > 0", name="prescription_item_quantity_positive"),
+        CheckConstraint("snapshot_unit_price >= 0", name="prescription_item_price_nonnegative"),
+        CheckConstraint("role IS NULL OR role IN ('SINGLE', 'SOLVENT', 'ADDITIVE')", name="prescription_item_role_valid"),
+        CheckConstraint("dose_per_admin IS NULL OR dose_per_admin > 0", name="prescription_item_dose_positive"),
+    )
 
 
 class PrescriptionReservation(Base):
