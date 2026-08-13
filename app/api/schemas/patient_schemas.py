@@ -1,8 +1,22 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+def age_on(birth_date: date, today: date) -> int:
+    """Completed years between a birth date and a reference date."""
+    had_birthday = (today.month, today.day) >= (birth_date.month, birth_date.day)
+    return today.year - birth_date.year - (0 if had_birthday else 1)
+
+
+def _validate_birth_date(birth_date: date) -> None:
+    today = date.today()
+    if birth_date > today:
+        raise ValueError("Birth date cannot be in the future.")
+    if age_on(birth_date, today) >= 200:
+        raise ValueError("Birth date is not plausible.")
 
 
 class PatientCreateRequest(BaseModel):
@@ -10,7 +24,21 @@ class PatientCreateRequest(BaseModel):
     gender: str = Field(default="UNKNOWN", pattern="^(UNKNOWN|MALE|FEMALE)$")
     phone: str | None = Field(default=None, max_length=20)
     id_card: str | None = Field(default=None, max_length=20)
+    birth_date: date | None = None
+    # Required, because a prescription sheet must state an age. When a birth date is
+    # supplied it wins and any age sent alongside it is recalculated, so the two can
+    # never disagree.
+    age: int | None = Field(default=None, ge=0, lt=200)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def resolve_age(self) -> "PatientCreateRequest":
+        if self.birth_date is not None:
+            _validate_birth_date(self.birth_date)
+            self.age = age_on(self.birth_date, date.today())
+        elif self.age is None:
+            raise ValueError("Provide a birth date or an age.")
+        return self
 
 
 class MedicalRecordCreateRequest(BaseModel):
@@ -48,7 +76,17 @@ class PatientUpdateRequest(BaseModel):
     gender: str | None = Field(default=None, pattern="^(UNKNOWN|MALE|FEMALE)$")
     phone: str | None = Field(default=None, max_length=20)
     id_card: str | None = Field(default=None, max_length=20)
+    birth_date: date | None = None
+    age: int | None = Field(default=None, ge=0, lt=200)
     metadata: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def resolve_age(self) -> "PatientUpdateRequest":
+        # A birth date always dictates the age, so editing one updates the other.
+        if self.birth_date is not None:
+            _validate_birth_date(self.birth_date)
+            self.age = age_on(self.birth_date, date.today())
+        return self
 
 
 class PatientResponse(BaseModel):
@@ -59,6 +97,8 @@ class PatientResponse(BaseModel):
     gender: str
     phone: str | None
     id_card: str | None
+    birth_date: date | None = None
+    age: int
     metadata: dict[str, Any] = Field(validation_alias="metadata_")
 
 
@@ -68,6 +108,8 @@ class MedicalRecordResponse(BaseModel):
     id: UUID
     patient_id: UUID
     author_id: UUID
+    # The record's own author, printed as the attending physician.
+    author_name: str | None = None
     chief_complaint: str | None
     diagnosis: str | None
     diagnoses: list["DiagnosisSnapshotResponse"] = Field(default_factory=list)

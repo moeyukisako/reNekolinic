@@ -57,6 +57,7 @@ def _medical_record_response(session: Session, record: MedicalRecord) -> Medical
     ).all()
     return MedicalRecordResponse.model_validate({
         **{column.name: getattr(record, column.name) for column in record.__table__.columns},
+        "author_name": session.scalar(select(User.real_name).where(User.id == record.author_id)),
         "diagnosis": diagnoses[0].disease_name if diagnoses else record.diagnosis,
         "diagnoses": [
             {**DiagnosisSnapshotResponse.model_validate(diagnosis).model_dump(), "is_primary": index == 0}
@@ -89,7 +90,7 @@ def list_patients(search: str | None = Query(default=None, max_length=100), page
 
 @router.post("", response_model=PatientResponse, status_code=status.HTTP_201_CREATED)
 def create_patient(request: Request, payload: PatientCreateRequest, session: Session = Depends(get_database_session), _user=Depends(require_permission(PERM_PATIENT_CREATE))) -> Patient:
-    patient = Patient(name=payload.name, gender=payload.gender, phone=payload.phone, id_card=payload.id_card, metadata_=payload.metadata)
+    patient = Patient(name=payload.name, gender=payload.gender, phone=payload.phone, id_card=payload.id_card, birth_date=payload.birth_date, age=payload.age, metadata_=payload.metadata)
     session.add(patient)
     session.commit()
     session.refresh(patient)
@@ -109,7 +110,7 @@ def update_patient(request: Request, patient_id: UUID, payload: PatientUpdateReq
     patient = session.scalar(select(Patient).where(Patient.id == patient_id, Patient.is_deleted.is_(False)))
     if patient is None:
         raise PatientNotFoundError("Patient does not exist.")
-    for field in ("name", "gender", "phone", "id_card"):
+    for field in ("name", "gender", "phone", "id_card", "birth_date", "age"):
         value = getattr(payload, field)
         if value is not None:
             setattr(patient, field, value)

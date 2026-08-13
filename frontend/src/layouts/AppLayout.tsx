@@ -23,6 +23,7 @@ import { AppBackground } from '../shared/components/AppBackground';
 import { NotificationToastViewport } from '../shared/components/NotificationToastViewport';
 import { LoadingBar } from '../shared/components/LoadingBar';
 import { EmptyText } from '../shared/components/EmptyText';
+import { usePrintBodyGuard } from '../shared/print/PrintProvider';
 
 const menu = [
   { key: '/', labelKey: 'nav.dashboard', icon: <Database size={18} /> },
@@ -48,6 +49,9 @@ export function AppLayout() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState<string[]>([]);
+  // Printing releases the app's viewport scroll lock, which would otherwise clip
+  // a multi-page document down to one screenful.
+  usePrintBodyGuard();
   const visibleMenu = menu
     .filter((item) => !item.permission || auth.user?.permissions.includes(item.permission))
     .map(({ labelKey, ...item }) => ({ ...item, label: t(labelKey) }));

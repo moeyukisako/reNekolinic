@@ -71,11 +71,20 @@ class Patient(MutableRecordMixin, Base):
     gender: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'UNKNOWN'"))
     phone: Mapped[str | None] = mapped_column(String(20), index=True)
     id_card: Mapped[str | None] = mapped_column(String(20), unique=True)
+    # Age is required on a prescription, but a birth date is not always known (walk-in
+    # patients, incomplete records). So `age` is the authoritative printable value and
+    # is never null; when `birth_date` is known the API derives `age` from it on every
+    # write, which keeps a stored age from silently going stale as the years pass.
+    birth_date: Mapped[date | None] = mapped_column(Date)
+    age: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     metadata_: Mapped[dict[str, Any]] = mapped_column("metadata", JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     is_deleted: Mapped[bool] = mapped_column(server_default=text("false"), nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     merged_into_id: Mapped[UUID | None] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("patients.id", ondelete="RESTRICT"), index=True)
-    __table_args__ = (CheckConstraint("gender IN ('UNKNOWN', 'MALE', 'FEMALE')", name="patient_gender_valid"),)
+    __table_args__ = (
+        CheckConstraint("gender IN ('UNKNOWN', 'MALE', 'FEMALE')", name="patient_gender_valid"),
+        CheckConstraint("age >= 0 AND age < 200", name="patient_age_plausible"),
+    )
 
 
 class MedicalRecord(Base):
@@ -474,3 +483,52 @@ class NotificationOutbox(Base):
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
     __table_args__ = (UniqueConstraint("event_id", "channel", name="notification_outbox_event_channel"),)
+
+
+class ClinicProfile(MutableRecordMixin, Base):
+    """The clinic's own identity, as printed on the header of every document.
+
+    Exactly one row exists: `singleton` is pinned to true by a check constraint and
+    made unique, so a second profile cannot be inserted. Unlike `user_preferences`
+    this is institution-wide, and `document_language` deliberately does not follow
+    the operator's UI language — a clinic in China still prints Chinese
+    prescriptions for a member of staff working in a Japanese interface.
+    """
+    __tablename__ = "clinic_profile"
+    singleton: Mapped[bool] = mapped_column(nullable=False, server_default=text("true"), unique=True)
+    clinic_name: Mapped[str] = mapped_column(String(200), nullable=False, server_default=text("''"))
+    license_no: Mapped[str] = mapped_column(String(100), nullable=False, server_default=text("''"))
+    address: Mapped[str] = mapped_column(String(300), nullable=False, server_default=text("''"))
+    phone: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("''"))
+    logo_path: Mapped[str | None] = mapped_column(String(300))
+    document_language: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'zh-CN'"))
+    receipt_footer_note: Mapped[str] = mapped_column(String(300), nullable=False, server_default=text("''"))
+    __table_args__ = (
+        CheckConstraint("singleton IS TRUE", name="clinic_profile_is_singleton"),
+        CheckConstraint("document_language IN ('zh-CN', 'en-US', 'ja-JP')", name="clinic_profile_language_valid"),
+    )
+
+
+class PrintRecord(Base):
+    """One row per sheet sent to a printer.
+
+    Insert-only, and registered with the audit trigger, so the audit trail records
+    who printed which document and when without a parallel logging path. `copy_no`
+    is assigned per document by counting existing rows under a lock: 1 is the
+    original and anything above it is a reprint, which matters because a reprinted
+    prescription can be dispensed twice.
+    """
+    __tablename__ = "print_records"
+    id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), primary_key=True, default=uuid7)
+    document_kind: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    document_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), nullable=False, index=True)
+    copy_no: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    paper: Mapped[str] = mapped_column(String(20), nullable=False)
+    operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("now()"))
+    __table_args__ = (
+        CheckConstraint("document_kind IN ('PRESCRIPTION', 'RETAIL_RECEIPT', 'MEDICAL_RECORD')", name="print_record_kind_valid"),
+        CheckConstraint("copy_no >= 1", name="print_record_copy_no_positive"),
+        UniqueConstraint("document_kind", "document_id", "copy_no", name="print_record_copy_unique"),
+        Index("ix_print_records_document", "document_kind", "document_id"),
+    )

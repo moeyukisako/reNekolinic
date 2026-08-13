@@ -918,6 +918,102 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         )
         assert revoked_after_password_change.status_code == 401
 
+        # Printing: the clinic profile feeds every document header, and each sheet
+        # becomes a print_records row so the audit trigger captures the disclosure.
+        empty_profile = request("GET", "/api/v1/system/clinic-profile", admin_token, 200).json()
+        assert empty_profile["document_language"] == "zh-CN"
+        saved_profile = request(
+            "PUT",
+            "/api/v1/system/clinic-profile",
+            admin_token,
+            200,
+            json={
+                "clinic_name": "Nekolinic Test Clinic",
+                "license_no": "PDY-TEST-0001",
+                "address": "1 Test Street",
+                "phone": "010-0000-0000",
+                "document_language": "zh-CN",
+                "receipt_footer_note": "Thank you.",
+            },
+        ).json()
+        assert saved_profile["clinic_name"] == "Nekolinic Test Clinic"
+        assert saved_profile["logo_path"] is None
+        # A non-admin can read the profile (it is needed to print) but not rewrite it.
+        request("GET", "/api/v1/system/clinic-profile", nurse_token, 200)
+        forbidden_profile_write = client.put(
+            "/api/v1/system/clinic-profile",
+            headers=auth_headers(nurse_token),
+            json={"clinic_name": "Should not apply", "document_language": "zh-CN"},
+        )
+        assert forbidden_profile_write.status_code == 403
+
+        first_copy = request(
+            "POST",
+            "/api/v1/system/print-records",
+            admin_token,
+            201,
+            json={"document_kind": "PRESCRIPTION", "document_id": prescription_id, "paper": "A5_LANDSCAPE"},
+        ).json()
+        assert first_copy["copy_no"] == 1
+        assert first_copy["operator_name"] == "Workflow Admin"
+        reprint = request(
+            "POST",
+            "/api/v1/system/print-records",
+            admin_token,
+            201,
+            json={"document_kind": "PRESCRIPTION", "document_id": prescription_id, "paper": "A5_LANDSCAPE"},
+        ).json()
+        assert reprint["copy_no"] == 2, "a second print must be numbered as a reprint"
+        receipt_copy = request(
+            "POST",
+            "/api/v1/system/print-records",
+            admin_token,
+            201,
+            json={"document_kind": "RETAIL_RECEIPT", "document_id": retail_id, "paper": "RECEIPT_80"},
+        ).json()
+        # Copy numbers are per document, so the receipt starts again at 1.
+        assert receipt_copy["copy_no"] == 1
+        print_summary = request(
+            "GET",
+            "/api/v1/system/print-records/summary",
+            admin_token,
+            200,
+            params={"document_kind": "PRESCRIPTION", "document_id": prescription_id},
+        ).json()
+        assert print_summary["copy_count"] == 2
+        assert print_summary["last_printed_at"] is not None
+        listed_prints = request(
+            "GET",
+            "/api/v1/system/print-records",
+            admin_token,
+            200,
+            params={"document_kind": "PRESCRIPTION", "document_id": prescription_id},
+        ).json()
+        assert [item["copy_no"] for item in listed_prints] == [1, 2]
+        # A receipt id is not a prescription, so the kind must be checked, not assumed.
+        mismatched_kind = client.post(
+            "/api/v1/system/print-records",
+            headers=auth_headers(admin_token),
+            json={"document_kind": "PRESCRIPTION", "document_id": retail_id, "paper": "A5_LANDSCAPE"},
+        )
+        assert mismatched_kind.status_code == 404
+        missing_document = client.post(
+            "/api/v1/system/print-records",
+            headers=auth_headers(admin_token),
+            json={"document_kind": "MEDICAL_RECORD", "document_id": str(uuid4()), "paper": "A4"},
+        )
+        assert missing_document.status_code == 404
+
+        printed_audit = request(
+            "GET",
+            "/api/v1/operations/audit-logs",
+            admin_token,
+            200,
+            params={"table_name": "print_records", "page_size": 100},
+        ).json()
+        assert printed_audit["total"] >= 3, "printing must land in the audit trail through the row trigger"
+        assert {item["after_data"]["copy_no"] for item in printed_audit["items"]} >= {1, 2}
+
         audit_logs = request("GET", "/api/v1/operations/audit-logs", admin_token, 200).json()
         assert audit_logs["total"] > 0
         assert all("password_hash" not in (item["before_data"] or {}) for item in audit_logs["items"])

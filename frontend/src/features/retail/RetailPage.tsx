@@ -10,6 +10,8 @@ import { formatDate, formatMoney } from '../../shared/format';
 import { StatusTag } from '../../shared/components/PageIntro';
 import { useNotifications } from '../../stores';
 import { PatientRefundModal } from '../prescriptions/PatientRefundModal';
+import { PrintButton } from '../../shared/print/PrintButton';
+import { DEFAULT_PAPER, type PrescriptionPrintData } from '../../shared/print/types';
 
 type Drug = { id: string; generic_name: string; product_name?: string | null; dispensing_category: string; retail_price: number; specification: string };
 type InventoryRow = { drug_id: string; sellable_quantity_min: number };
@@ -54,14 +56,15 @@ export function RetailPage() {
   const confirmPayment = useMutation({ mutationFn: async () => (await api.post(`/payments/${detail.data?.payment_id}/confirm`)).data, onSuccess: () => { void client.invalidateQueries({ queryKey: ['retail-order', orderId] }); void client.invalidateQueries({ queryKey: ['retail-payment', orderId] }); notify({ title: t('retail.paymentConfirmed'), message: t('retail.paymentConfirmedDetail'), level: 'success' }); }, onError: () => notify({ title: t('retail.failed'), message: t('retail.failedDetail'), level: 'error' }) });
   const dispense = useMutation({ mutationFn: async () => (await api.post(`/prescriptions/${orderId}/dispense`, {}, { headers: { 'Idempotency-Key': crypto.randomUUID() } })).data, onSuccess: () => { void client.invalidateQueries({ queryKey: ['retail-order', orderId] }); void client.invalidateQueries({ queryKey: ['retail-orders'] }); void client.invalidateQueries({ queryKey: ['inventory-overview'] }); notify({ title: t('retail.dispensed'), message: t('retail.dispensedDetail'), level: 'success' }); }, onError: () => notify({ title: t('retail.failed'), message: t('retail.failedDetail'), level: 'error' }) });
   const pendingRefund = refunds.data?.items.some((refund) => refund.status === 'PENDING') || false;
+  const receiptJob = detail.data && ['CONFIRMED', 'PAID', 'DISPENSED', 'CANCELLED'].includes(detail.data.status) ? { kind: 'RETAIL_RECEIPT' as const, paper: DEFAULT_PAPER.RETAIL_RECEIPT, data: detail.data as PrescriptionPrintData } : null;
   const retailActions = pendingRefund
     ? <Typography.Text type="warning">{t('prescriptions.refundPending', { defaultValue: 'Refund is awaiting confirmation.' })}</Typography.Text>
     : <>
       {detail.data?.status === 'DRAFT' ? <Button type="primary" onClick={() => confirm.mutate()} loading={confirm.isPending}>{t('retail.confirm')}</Button> : null}
       {detail.data?.status === 'CONFIRMED' && !detail.data.payment_id ? <Button type="primary" onClick={() => { paymentForm.setFieldsValue({ channel: 'CASH' }); setPaymentOpen(true); }}>{t('retail.registerPayment')}</Button> : null}
       {detail.data?.status === 'CONFIRMED' && detail.data.payment_status === 'PENDING' ? <Button type="primary" onClick={() => confirmPayment.mutate()} loading={confirmPayment.isPending}>{t('retail.confirmPayment')}</Button> : null}
-      {detail.data?.status === 'PAID' ? <><Button type="primary" onClick={() => dispense.mutate()} loading={dispense.isPending}>{t('retail.dispense')}</Button><Button danger onClick={() => setRefundOpen(true)}>{t('prescriptions.refundBeforeDispense')}</Button></> : null}
-      {detail.data?.status === 'DISPENSED' ? <Button danger onClick={() => setRefundOpen(true)}>{t('prescriptions.returnMedication')}</Button> : null}
+      {detail.data?.status === 'PAID' ? <><Button type="primary" onClick={() => dispense.mutate()} loading={dispense.isPending}>{t('retail.dispense')}</Button><Button danger onClick={() => setRefundOpen(true)}>{t('prescriptions.refundBeforeDispense')}</Button><PrintButton job={receiptJob} /></> : null}
+      {detail.data?.status === 'DISPENSED' ? <><Button danger onClick={() => setRefundOpen(true)}>{t('prescriptions.returnMedication')}</Button><PrintButton job={receiptJob} /></> : null}
     </>;
 
   return <div className="split-workspace">

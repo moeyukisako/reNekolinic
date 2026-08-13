@@ -208,6 +208,14 @@ body {
   color: var(--app-danger, #d94b5b) !important;
 }
 
+.clinic-profile-form {
+  max-width: 640px;
+}
+
+.clinic-profile-form .ant-form-item {
+  margin-bottom: 20px;
+}
+
 @keyframes app-background-shift {
   from {
     background-position: 0% 36%;

@@ -35,10 +35,12 @@ import {
   Users,
   Info,
   FileText,
+  Printer,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api';
+import { endpoints } from '../../api/endpoints';
 import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSingleFlightMutation';
 import { EmptyText } from '../../shared/components/EmptyText';
 import { useAuth, usePreferences } from '../../stores';
@@ -58,7 +60,7 @@ type CreateUserValues = {
   permissions: string[];
 };
 
-type SettingsSection = 'appearance' | 'account' | 'users' | 'security' | 'logs' | 'about';
+type SettingsSection = 'appearance' | 'account' | 'users' | 'print' | 'security' | 'logs' | 'about';
 type LogFile = { name: string; date: string; size_bytes: number; modified_at: number };
 
 type BackgroundItem = { name: string; url: string };
@@ -139,6 +141,19 @@ export function SettingsPage() {
     queryKey: ['system-log-files'],
     queryFn: async () => (await api.get('/system/logs/files')).data,
     enabled: activeSection === 'logs' && canManageUsers,
+  });
+  const clinicProfile = useQuery<{
+    clinic_name: string;
+    license_no: string;
+    address: string;
+    phone: string;
+    logo_path?: string | null;
+    document_language: string;
+    receipt_footer_note: string;
+  }>({
+    queryKey: ['clinic-profile'],
+    queryFn: async () => (await api.get(endpoints.printing.clinicProfile)).data,
+    enabled: activeSection === 'print' && canManageUsers,
   });
 
   const downloadLogFile = async (file: LogFile) => {
@@ -249,6 +264,19 @@ export function SettingsPage() {
       message.success(t('settings.backgroundDeleted'));
     },
     onError: () => message.error(t('settings.backgroundDeleteFailed')),
+  });
+  const updateClinicProfile = useMutation({
+    // PUT replaces the whole profile, but the form has no logo field. Carrying the
+    // loaded logo_path through keeps a save from clearing an uploaded logo.
+    mutationFn: async (values: Record<string, string>) => (
+      await api.put(endpoints.printing.clinicProfile, { logo_path: clinicProfile.data?.logo_path ?? null, ...values })
+    ).data,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['clinic-profile'] });
+      void queryClient.invalidateQueries({ queryKey: ['print-provider'] });
+      message.success(t('settings.clinicProfileSaved'));
+    },
+    onError: () => message.error(t('settings.clinicProfileFailed')),
   });
 
   const updatePreference = (values: Record<string, string | number>) => {
@@ -362,6 +390,16 @@ export function SettingsPage() {
               >
                 <Users size={18} />
                 <span>{t('settings.userManagement')}</span>
+              </button>
+            ) : null}
+            {canManageUsers ? (
+              <button
+                type="button"
+                className={activeSection === 'print' ? 'active' : ''}
+                onClick={() => setActiveSection('print')}
+              >
+                <Printer size={18} />
+                <span>{t('settings.print')}</span>
               </button>
             ) : null}
             {canManageUsers ? (
@@ -551,6 +589,54 @@ export function SettingsPage() {
                 }}
                 scroll={{ x: 746 }}
               />
+            </section>
+          ) : null}
+
+          {activeSection === 'print' && canManageUsers ? (
+            <section className="settings-section settings-print">
+              <div className="settings-main-header">
+                <Typography.Title level={3}>{t('settings.print')}</Typography.Title>
+                <Typography.Text type="secondary">{t('settings.printDescription')}</Typography.Text>
+              </div>
+              <Form
+                layout="vertical"
+                className="clinic-profile-form"
+                // The profile arrives after mount and `initialValues` is only read
+                // once, so the form is remounted when the query resolves.
+                key={clinicProfile.dataUpdatedAt}
+                initialValues={clinicProfile.data || {}}
+                onFinish={(values) => updateClinicProfile.mutate(values)}
+              >
+                <Form.Item name="clinic_name" label={t('settings.clinicName')} rules={[{ required: true }]}>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="license_no" label={t('settings.licenseNo')} rules={[{ required: true }]}>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="address" label={t('settings.address')} rules={[{ required: true }]}>
+                  <Input.TextArea rows={2} />
+                </Form.Item>
+                <Form.Item name="phone" label={t('settings.phone')} rules={[{ required: true }]}>
+                  <Input />
+                </Form.Item>
+                <Form.Item name="document_language" label={t('settings.documentLanguage')} rules={[{ required: true }]}>
+                  <Select
+                    options={[
+                      { label: t('common.languageChinese'), value: 'zh-CN' },
+                      { label: t('common.languageEnglish'), value: 'en-US' },
+                      { label: t('common.languageJapanese'), value: 'ja-JP' },
+                    ]}
+                  />
+                </Form.Item>
+                <Form.Item name="receipt_footer_note" label={t('settings.receiptFooterNote')}>
+                  <Input.TextArea rows={2} placeholder={t('settings.receiptFooterNotePlaceholder')} />
+                </Form.Item>
+                <Form.Item>
+                  <Button type="primary" htmlType="submit" icon={<Save size={16} />} loading={updateClinicProfile.isPending}>
+                    {t('common.save')}
+                  </Button>
+                </Form.Item>
+              </Form>
             </section>
           ) : null}
 

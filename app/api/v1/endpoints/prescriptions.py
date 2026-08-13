@@ -19,7 +19,7 @@ from app.domain.prescriptions import PrescriptionGroupType, PrescriptionItemRole
 from app.domain.access import PERM_DRUG_DISPENSE, PERM_PRESCRIPTION_CANCEL, PERM_PRESCRIPTION_CREATE, PERM_PRESCRIPTION_READ, PERM_PRESCRIPTION_RETURN, PERM_RETAIL_ORDER_CREATE
 from app.domain.exceptions import InvalidRequestError, InvalidStateTransitionError, OutOfStockError, PatientNotFoundError, ResourceNotFoundError
 from app.infrastructure.database.models import InventoryBatch, InventoryTransaction, PatientReturn, PatientReturnItem, PaymentOrder, PaymentRefundOrder, PrescriptionReservation
-from app.infrastructure.database.models import Drug, MedicalRecord, Patient, Prescription, PrescriptionGroup, PrescriptionItem, User
+from app.infrastructure.database.models import Drug, MedicalRecord, MedicalRecordDiagnosis, Patient, Prescription, PrescriptionGroup, PrescriptionItem, User
 from app.shared.ids import uuid7
 from app.application.workflow_service import cancel_tasks_for_aggregate, create_task, notify_event, record_event, resolve_tasks_for_aggregate
 
@@ -65,6 +65,101 @@ def _ordered_items_query():
     )
 
 
+def _drug_catalogue(session: Session, drug_ids: list[UUID]) -> dict[UUID, Drug]:
+    """Live catalogue rows for the drugs on an order, keyed by id.
+
+    A printed sheet has to show the generic name next to the brand and the
+    dispensing category that classifies the prescription, none of which are
+    snapshotted on the item. They describe the SKU rather than the priced terms of
+    the order, so reading the current row is correct.
+    """
+    if not drug_ids:
+        return {}
+    return {drug.id: drug for drug in session.scalars(select(Drug).where(Drug.id.in_(set(drug_ids)))).all()}
+
+
+def _item_payload(item: PrescriptionItem, allocations: list[dict], drugs: dict[UUID, Drug]) -> dict:
+    drug = drugs.get(item.drug_id)
+    return {
+        **PrescriptionItemResponse.model_validate(item).model_dump(),
+        "batch_allocations": allocations,
+        "generic_name": drug.generic_name if drug else None,
+        "product_name": drug.product_name if drug else None,
+        "dosage_form": drug.dosage_form if drug else None,
+        "min_unit": drug.min_unit if drug else None,
+        "dispensing_category": drug.dispensing_category if drug else None,
+    }
+
+
+def _order_diagnoses(session: Session, medical_record_ids: list[UUID]) -> dict[UUID, list[dict]]:
+    """ICD diagnoses per medical record, primary first, for the prescription header."""
+    identifiers = {identifier for identifier in medical_record_ids if identifier is not None}
+    if not identifiers:
+        return {}
+    rows = session.scalars(
+        select(MedicalRecordDiagnosis)
+        .where(MedicalRecordDiagnosis.medical_record_id.in_(identifiers))
+        .order_by(MedicalRecordDiagnosis.medical_record_id, MedicalRecordDiagnosis.sequence_no, MedicalRecordDiagnosis.id)
+    ).all()
+    diagnoses: dict[UUID, list[dict]] = {}
+    for row in rows:
+        bucket = diagnoses.setdefault(row.medical_record_id, [])
+        # Sequence order is the clinical order, so the first row is the primary one.
+        bucket.append({"icd_code": row.icd_code, "disease_name": row.disease_name, "is_primary": not bucket})
+    return diagnoses
+
+
+def _refund_totals(session: Session, prescription_ids: list[UUID]) -> dict[UUID, Decimal]:
+    """Completed refunded amount per order, as a positive number.
+
+    Refund orders store a negative amount, and only COMPLETED ones represent money
+    actually returned; a PENDING or VOID refund must not mark an order as refunded.
+    """
+    if not prescription_ids:
+        return {}
+    rows = session.execute(
+        select(PaymentRefundOrder.prescription_id, func.coalesce(func.sum(PaymentRefundOrder.amount), 0))
+        .where(PaymentRefundOrder.prescription_id.in_(set(prescription_ids)), PaymentRefundOrder.status == "COMPLETED")
+        .group_by(PaymentRefundOrder.prescription_id)
+    ).all()
+    return {row[0]: -Decimal(row[1]) for row in rows}
+
+
+def _refund_state(total_amount: Decimal, refunded: Decimal) -> str:
+    """NONE / PARTIALLY_REFUNDED / FULLY_REFUNDED, derived from the refund ledger."""
+    if refunded <= 0:
+        return "NONE"
+    # A zero-total order that saw any refund is treated as fully refunded; otherwise
+    # rounding at the last item could leave it perpetually "partial".
+    if total_amount <= 0 or refunded >= total_amount:
+        return "FULLY_REFUNDED"
+    return "PARTIALLY_REFUNDED"
+
+
+def _dispenser_names(session: Session, prescription_ids: list[UUID]) -> dict[UUID, str]:
+    """Who actually dispensed each order, for the prescription's dispensing box.
+
+    Taken from the stock movements the dispense wrote, since that is the only place
+    the dispensing operator is recorded.
+    """
+    if not prescription_ids:
+        return {}
+    rows = session.execute(
+        select(PrescriptionItem.prescription_id, User.real_name)
+        .join(InventoryTransaction, InventoryTransaction.source_id == PrescriptionItem.id)
+        .join(User, User.id == InventoryTransaction.operator_id)
+        .where(
+            PrescriptionItem.prescription_id.in_(set(prescription_ids)),
+            InventoryTransaction.transaction_type == "DISPENSE",
+        )
+        .order_by(PrescriptionItem.prescription_id, InventoryTransaction.occurred_at, InventoryTransaction.id)
+    ).all()
+    names: dict[UUID, str] = {}
+    for prescription_id, real_name in rows:
+        names.setdefault(prescription_id, real_name)
+    return names
+
+
 def _grouped_payloads(session: Session, prescription_ids: list[UUID], item_payloads_by_prescription: dict[UUID, list[dict]]) -> dict[UUID, list[dict]]:
     """Nest item payloads under their group, ordered by group number then solvent first."""
     groups_by_prescription: dict[UUID, list[dict]] = {identifier: [] for identifier in prescription_ids}
@@ -84,12 +179,28 @@ def _grouped_payloads(session: Session, prescription_ids: list[UUID], item_paylo
 def _prescription_detail(session: Session, prescription: Prescription) -> PrescriptionDetailResponse:
     items = list(session.scalars(_ordered_items_query().where(PrescriptionItem.prescription_id == prescription.id)).all())
     allocations = _prescription_item_allocations(session, [item.id for item in items])
+    drugs = _drug_catalogue(session, [item.drug_id for item in items])
     patient_name = session.scalar(select(Patient.name).where(Patient.id == prescription.patient_id)) if prescription.patient_id else None
     doctor_name = session.scalar(select(User.real_name).where(User.id == prescription.doctor_id))
     payment = session.scalar(select(PaymentOrder).where(PaymentOrder.prescription_id == prescription.id).order_by(PaymentOrder.created_at.desc()))
-    item_payloads = [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items]
+    refunded = _refund_totals(session, [prescription.id]).get(prescription.id, Decimal("0"))
+    item_payloads = [_item_payload(item, allocations[item.id], drugs) for item in items]
     groups = _grouped_payloads(session, [prescription.id], {prescription.id: item_payloads})[prescription.id]
-    return PrescriptionDetailResponse.model_validate({**PrescriptionResponse.model_validate(prescription).model_dump(), "patient_name": patient_name, "doctor_name": doctor_name, "payment_id": payment.id if payment else None, "payment_status": payment.status if payment else None, "items": item_payloads, "groups": groups})
+    return PrescriptionDetailResponse.model_validate({
+        **PrescriptionResponse.model_validate(prescription).model_dump(),
+        "patient_name": patient_name,
+        "doctor_name": doctor_name,
+        "payment_id": payment.id if payment else None,
+        "payment_status": payment.status if payment else None,
+        "payment_channel": payment.channel if payment else None,
+        "paid_at": payment.paid_at if payment else None,
+        "refunded_amount": refunded,
+        "refund_state": _refund_state(prescription.total_amount, refunded),
+        "dispensed_by_name": _dispenser_names(session, [prescription.id]).get(prescription.id),
+        "diagnoses": _order_diagnoses(session, [prescription.medical_record_id]).get(prescription.medical_record_id, []),
+        "items": item_payloads,
+        "groups": groups,
+    })
 
 
 def _prescription_details(session: Session, prescriptions: list[Prescription]) -> list[PrescriptionDetailResponse]:
@@ -101,8 +212,9 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
     for item in items:
         items_by_prescription[item.prescription_id].append(item)
     allocations = _prescription_item_allocations(session, [item.id for item in items])
+    drugs = _drug_catalogue(session, [item.drug_id for item in items])
     item_payloads_by_prescription = {
-        identifier: [{**PrescriptionItemResponse.model_validate(item).model_dump(), "batch_allocations": allocations[item.id]} for item in items_by_prescription[identifier]]
+        identifier: [_item_payload(item, allocations[item.id], drugs) for item in items_by_prescription[identifier]]
         for identifier in prescription_ids
     }
     groups_by_prescription = _grouped_payloads(session, prescription_ids, item_payloads_by_prescription)
@@ -112,6 +224,9 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
             select(PaymentOrder).where(PaymentOrder.prescription_id.in_(prescription_ids)).order_by(PaymentOrder.created_at.desc())
         ).all()
     }
+    refunds = _refund_totals(session, prescription_ids)
+    dispensers = _dispenser_names(session, prescription_ids)
+    diagnoses = _order_diagnoses(session, [prescription.medical_record_id for prescription in prescriptions])
     return [
         PrescriptionDetailResponse.model_validate(
             {
@@ -120,6 +235,12 @@ def _prescription_details(session: Session, prescriptions: list[Prescription]) -
                 "doctor_name": session.scalar(select(User.real_name).where(User.id == prescription.doctor_id)),
                 "payment_id": payments.get(prescription.id).id if payments.get(prescription.id) else None,
                 "payment_status": payments.get(prescription.id).status if payments.get(prescription.id) else None,
+                "payment_channel": payments.get(prescription.id).channel if payments.get(prescription.id) else None,
+                "paid_at": payments.get(prescription.id).paid_at if payments.get(prescription.id) else None,
+                "refunded_amount": refunds.get(prescription.id, Decimal("0")),
+                "refund_state": _refund_state(prescription.total_amount, refunds.get(prescription.id, Decimal("0"))),
+                "dispensed_by_name": dispensers.get(prescription.id),
+                "diagnoses": diagnoses.get(prescription.medical_record_id, []),
                 "items": item_payloads_by_prescription[prescription.id],
                 "groups": groups_by_prescription[prescription.id],
             }

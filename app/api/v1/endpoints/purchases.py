@@ -17,12 +17,13 @@ from app.domain.access import PERM_PURCHASE_READ, PERM_PURCHASE_RECEIVE, PERM_PU
 from app.infrastructure.database.models import Drug, InventoryBatch, InventoryTransaction, PurchaseReceipt, PurchaseReceiptItem, SupplierReturn, SupplierReturnItem, User
 from app.api.schemas.return_schemas import SupplierReturnRequest, SupplierReturnResponse
 from app.shared.ids import uuid7
+from app.shared.uploads import DOCUMENT_EXTENSIONS, IMAGE_EXTENSIONS, read_upload, readable_name, store_upload, unique_filename
 from app.application.workflow_service import notify_event, record_event
 
 router = APIRouter(prefix="/purchase-receipts", tags=["purchases"])
 PURCHASE_ATTACHMENT_DIRECTORY = Path(__file__).resolve().parents[4] / "frontend" / "public" / "purchase-attachments"
-ALLOWED_ATTACHMENT_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".webp"}
-MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+ALLOWED_ATTACHMENT_EXTENSIONS = DOCUMENT_EXTENSIONS | IMAGE_EXTENSIONS
+MAX_ATTACHMENT_MEGABYTES = 20
 
 
 def _purchase_fingerprint(payload: PurchaseReceiptRequest) -> str:
@@ -215,19 +216,11 @@ async def upload_purchase_attachment(
     receipt = session.get(PurchaseReceipt, receipt_id)
     if receipt is None:
         raise ResourceNotFoundError("Purchase receipt does not exist.")
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in ALLOWED_ATTACHMENT_EXTENSIONS:
-        raise InvalidRequestError("Only PDF and image attachments are supported.")
-    content = await file.read(MAX_ATTACHMENT_BYTES + 1)
-    if len(content) > MAX_ATTACHMENT_BYTES:
-        raise InvalidRequestError("Purchase attachments must be 20 MB or smaller.")
-    directory = PURCHASE_ATTACHMENT_DIRECTORY / str(receipt_id)
-    directory.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid7().hex}{suffix}"
-    target = directory / filename
-    target.write_bytes(content)
+    content = await read_upload(file, ALLOWED_ATTACHMENT_EXTENSIONS, MAX_ATTACHMENT_MEGABYTES)
+    filename = unique_filename(file.filename, ALLOWED_ATTACHMENT_EXTENSIONS, fallback="attachment")
+    store_upload(PURCHASE_ATTACHMENT_DIRECTORY / str(receipt_id), filename, content)
     item = {
-        "name": file.filename or filename,
+        "name": readable_name(file.filename, filename),
         "url": f"/purchase-attachments/{receipt_id}/{filename}",
         "size": len(content),
         "content_type": file.content_type,

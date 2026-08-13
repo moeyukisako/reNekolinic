@@ -117,6 +117,14 @@ class PrescriptionResponse(BaseModel):
     doctor_name: str | None = None
     payment_id: UUID | None = None
     payment_status: str | None = None
+    payment_channel: str | None = None
+    paid_at: datetime | None = None
+    # Refunds are recorded as their own orders, so a refund state is derived from
+    # them rather than stored on the prescription: the status column stays a pure
+    # fulfilment state and cannot fall out of step with the refund ledger.
+    refunded_amount: Decimal = Decimal("0")
+    refund_state: str = "NONE"
+    dispensed_by_name: str | None = None
     order_type: str = "PRESCRIPTION"
 
 
@@ -132,6 +140,15 @@ class PrescriptionItemResponse(BaseModel):
     snapshot_name: str
     snapshot_specification: str
     usage: str | None
+    # Read from the live drug record rather than snapshotted: a printed sheet must
+    # name the generic drug alongside the brand, and the dispensing category decides
+    # how the prescription is classified. These are catalogue facts about the SKU,
+    # not priced terms of the order, so the current value is the correct one.
+    generic_name: str | None = None
+    product_name: str | None = None
+    dosage_form: str | None = None
+    min_unit: str | None = None
+    dispensing_category: str | None = None
     batch_allocations: list["PrescriptionBatchAllocationResponse"] = Field(default_factory=list)
 
 
@@ -156,9 +173,19 @@ class PrescriptionGroupResponse(BaseModel):
     items: list[PrescriptionItemResponse] = Field(default_factory=list)
 
 
+class PrescriptionDiagnosisResponse(BaseModel):
+    """A diagnosis copied from the linked medical record onto the prescription."""
+    icd_code: str
+    disease_name: str
+    is_primary: bool = False
+
+
 class PrescriptionDetailResponse(PrescriptionResponse):
     items: list[PrescriptionItemResponse]
     groups: list[PrescriptionGroupResponse] = Field(default_factory=list)
+    # A prescription sheet carries the diagnosis it was written against, which lives
+    # on the linked medical record rather than the order itself.
+    diagnoses: list[PrescriptionDiagnosisResponse] = Field(default_factory=list)
 
 
 class PrescriptionUpdateRequest(BaseModel):

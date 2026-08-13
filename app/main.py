@@ -34,6 +34,7 @@ from app.api.v1.endpoints.workflow import router as workflow_router
 from app.api.v1.endpoints.retail_orders import router as retail_orders_router
 from app.api.v1.endpoints.icd_codes import router as icd_codes_router
 from app.api.v1.endpoints.system_logs import router as system_logs_router
+from app.api.v1.endpoints.printing import router as printing_router
 
 logger = logging.getLogger(__name__)
 configure_logging()
@@ -103,6 +104,7 @@ app.include_router(workflow_router, prefix="/api/v1")
 app.include_router(retail_orders_router, prefix="/api/v1")
 app.include_router(icd_codes_router, prefix="/api/v1")
 app.include_router(system_logs_router, prefix="/api/v1")
+app.include_router(printing_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["system"])
@@ -153,9 +155,12 @@ def version_information() -> dict[str, str | bool]:
 frontend_dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 background_public = Path(__file__).resolve().parents[1] / "frontend" / "public" / "backgrounds"
 purchase_attachment_public = Path(__file__).resolve().parents[1] / "frontend" / "public" / "purchase-attachments"
+clinic_public = Path(__file__).resolve().parents[1] / "frontend" / "public" / "clinic"
 background_public.mkdir(parents=True, exist_ok=True)
 purchase_attachment_public.mkdir(parents=True, exist_ok=True)
+clinic_public.mkdir(parents=True, exist_ok=True)
 app.mount("/backgrounds", StaticFiles(directory=background_public), name="backgrounds")
 app.mount("/purchase-attachments", StaticFiles(directory=purchase_attachment_public), name="purchase-attachments")
+app.mount("/clinic", StaticFiles(directory=clinic_public), name="clinic")
 if frontend_dist.is_dir():
     app.mount("/", SPAStaticFiles(directory=frontend_dist, html=True), name="frontend")

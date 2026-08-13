@@ -18,6 +18,12 @@ export const endpoints = {
   payments: '/payments',
   purchases: '/purchase-receipts',
   prescriptions: '/prescriptions',
+  printing: {
+    clinicProfile: '/system/clinic-profile',
+    clinicLogo: '/system/clinic-profile/logo',
+    printRecords: '/system/print-records',
+    printRecordSummary: '/system/print-records/summary',
+  },
   workflow: {
     tasks: '/workflow/tasks',
     stream: '/workflow/stream',

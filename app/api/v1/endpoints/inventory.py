@@ -34,13 +34,37 @@ def create_drug(request: Request, payload: DrugCreateRequest, session: Session =
 
 
 @router.get("/drugs", response_model=PageResponse[DrugResponse])
-def list_drugs(search: str | None = Query(default=None, max_length=100), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100), session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> PageResponse[DrugResponse]:
+def list_drugs(
+    search: str | None = Query(default=None, max_length=100),
+    # Which slot in a prescription the caller is filling. Filtering here rather than
+    # in the browser matters: a page of results is capped, so a client-side filter
+    # can hide every eligible carrier behind fifty ineligible tablets.
+    injection_role: str | None = Query(default=None, max_length=20),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_database_session),
+    operator=Depends(require_permission(PERM_INVENTORY_READ)),
+) -> PageResponse[DrugResponse]:
     query = select(Drug).where(Drug.is_active.is_(True)).order_by(Drug.generic_name, Drug.id)
     if search:
         pattern = f"%{search.strip()}%"
         query = query.where(or_(Drug.generic_name.ilike(pattern), Drug.product_name.ilike(pattern), Drug.pinyin_code.ilike(pattern), Drug.barcode.ilike(pattern)))
+    if injection_role == "SOLVENT":
+        query = query.where(Drug.injection_role == "SOLVENT")
+    elif injection_role == "ADDITIVE":
+        # A carrier can also be a bottle's only content, so it stays eligible.
+        query = query.where(Drug.injection_role != "NONE")
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     return PageResponse(items=list(session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()), total=total, page=page, page_size=page_size)
+
+
+@router.get("/drugs/{drug_id}", response_model=DrugResponse)
+def get_drug(drug_id: UUID, session: Session = Depends(get_database_session), operator=Depends(require_permission(PERM_INVENTORY_READ))) -> Drug:
+    """One drug by id, so a form can label a stored drug_id without searching for it."""
+    drug = session.get(Drug, drug_id)
+    if drug is None:
+        raise ResourceNotFoundError("Drug does not exist.")
+    return drug
 
 
 @router.post("/drugs/{drug_id}/batches", response_model=InventoryBatchResponse, status_code=status.HTTP_201_CREATED)

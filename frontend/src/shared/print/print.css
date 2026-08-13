@@ -1,0 +1,654 @@
+/* Print styles for clinical documents.
+ *
+ * Two jobs:
+ *   1. `@media print` hides the application and reveals the print portal.
+ *   2. `.print-doc` styles the document itself, on paper and in the preview.
+ *
+ * Templates use plain semantic HTML, never antd components, so none of the
+ * `.ant-*` frosted-glass rules in styles.css can match inside a document. What
+ * *can* leak is the handful of element-level rules (`:root` colour, `body`
+ * overflow, dark-theme background), so those are reset explicitly below.
+ */
+
+/* ---------- Screen: the portal is inert until printing ---------- */
+
+#print-root {
+  display: none;
+}
+
+/* ---------- Print ---------- */
+
+@media print {
+  /* Force light output regardless of the operator's theme: paper is not a screen. */
+  html,
+  html[data-theme='dark'] {
+    background: #fff !important;
+    color: #000 !important;
+    color-scheme: light !important;
+  }
+
+  body {
+    margin: 0 !important;
+    /* The app pins body/#root to the viewport with overflow:hidden, which would
+       clip a multi-page document down to a single screenful. */
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff !important;
+  }
+
+  /* Hide the application shell without unmounting it. Every direct child of
+     body is hidden, not just #root: antd renders modals, drawers, and message
+     popups into their own portals at body level, and the print dialog is opened
+     from inside the preview modal — so hiding #root alone would print the
+     modal chrome along with the document. */
+  body > * {
+    display: none !important;
+  }
+
+  #print-root {
+    display: block !important;
+  }
+
+  /* Nothing on paper gets a blur, shadow, or translucent fill. */
+  #print-root * {
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  /* Sheets flow one after another; the frame supplies its own margins. */
+  .print-sheet {
+    break-after: page;
+  }
+
+  .print-sheet:last-child {
+    break-after: auto;
+  }
+
+  /* Paper geometry. `size` only takes effect inside @page, so the sheet itself
+     just fills whatever page the injected `@page` rule established. */
+  .print-doc.paper-a4,
+  .print-doc.paper-a5,
+  .print-doc.paper-a5-landscape,
+  .print-doc.paper-a4-landscape,
+  .print-doc.paper-receipt-58,
+  .print-doc.paper-receipt-80 {
+    width: auto;
+    min-height: 0;
+  }
+
+  /* Fill the page so a document whose footer is pinned to the bottom actually
+     reaches it. In print, 1vh is a hundredth of the page box, so this is the
+     page height less its margins — exactly the printable area. Content longer
+     than one page still overflows onto the next. */
+  .print-sheet {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .print-sheet > .print-doc.is-sheet {
+    flex: 1;
+  }
+}
+
+/* One @page per paper class is impossible — @page is document-global — so the
+   portal sets a data attribute and each rule below is scoped by it. Only one
+   document is ever mounted at a time, so exactly one rule applies per print. */
+@page {
+  margin: 12mm;
+}
+
+/* ---------- Document body, shared by paper and preview ---------- */
+
+.print-doc {
+  /* Serif for CJK documents: it is the convention for clinical paperwork and
+     stays legible at the small sizes a prescription needs. */
+  font-family: 'Songti SC', 'SimSun', 'Noto Serif CJK SC', 'Yu Mincho', serif;
+  color: #000;
+  background: #fff;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+.print-doc * {
+  box-sizing: border-box;
+}
+
+.print-doc table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+/* Repeat the header when a long table splits across pages, and never split a
+   row down the middle. */
+.print-doc thead {
+  display: table-header-group;
+}
+
+.print-doc tr {
+  break-inside: avoid;
+}
+
+.print-doc h1,
+.print-doc h2,
+.print-doc h3 {
+  margin: 0;
+  font-weight: 700;
+}
+
+/* ---------- Sheet documents (prescription, medical record) ---------- */
+
+/* A column, so a template can push its footer to the foot of the sheet with
+   `margin-top: auto` instead of guessing at the drug list's height. */
+.print-doc.is-sheet {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.print-doc .doc-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1.5pt solid #000;
+}
+
+.print-doc .doc-clinic {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.print-doc .doc-logo {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.print-doc .doc-clinic-name {
+  font-size: 15pt;
+  letter-spacing: 1px;
+}
+
+.print-doc .doc-clinic-meta {
+  font-size: 8pt;
+  line-height: 1.4;
+}
+
+.print-doc .doc-title {
+  font-size: 13pt;
+  text-align: center;
+  letter-spacing: 4px;
+  padding: 6px 0 4px;
+}
+
+/* Field grid under the title: patient, number, date and so on. */
+.print-doc .doc-fields {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px 12px;
+  font-size: 9.5pt;
+  padding: 4px 0 6px;
+  border-bottom: 0.75pt solid #000;
+}
+
+.print-doc .doc-field {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.print-doc .doc-field-label {
+  flex: none;
+  color: #000;
+}
+
+.print-doc .doc-field-value {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0.5pt dotted #666;
+  word-break: break-word;
+}
+
+.print-doc .doc-field-wide {
+  grid-column: span 2;
+}
+
+.print-doc .doc-field-full {
+  grid-column: 1 / -1;
+}
+
+.print-doc .doc-section {
+  padding: 6px 0;
+}
+
+.print-doc .doc-section-title {
+  font-size: 10pt;
+  padding-bottom: 2px;
+}
+
+.print-doc .doc-body {
+  min-height: 40mm;
+  padding: 4px 0;
+}
+
+.print-doc .doc-footer {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-top: 6px;
+  margin-top: 6px;
+  border-top: 0.75pt solid #000;
+  font-size: 9pt;
+}
+
+/* A signature slot prints either the recorded operator's name or a blank rule
+   for a hand signature; both sit on the same baseline so the row stays even. */
+.print-doc .doc-signature {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.print-doc .doc-signature-line {
+  flex: 1;
+  border-bottom: 0.5pt solid #000;
+  min-height: 14pt;
+}
+
+.print-doc .doc-signature-name {
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0.5pt solid #000;
+  min-height: 14pt;
+  word-break: break-word;
+}
+
+.print-doc .doc-note {
+  font-size: 8pt;
+  padding-top: 4px;
+}
+
+/* A reprint is marked so a duplicate cannot be mistaken for the original. */
+.print-doc .doc-reprint {
+  font-size: 9pt;
+  border: 0.75pt solid #000;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* A four-column signature row. 医师 and 医师签名 are separate assertions and both
+   have to fit, so the row narrows rather than wrapping — a wrapped signature block
+   would push the sheet onto a second page. */
+.print-doc .doc-footer.is-four {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  font-size: 8.5pt;
+}
+
+/* ---------- Prescription sheet ---------- */
+
+/* The issuing institution, printed above everything else on the sheet. */
+.print-doc .rx-institution {
+  font-size: 14pt;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 2px;
+  padding-bottom: 4px;
+}
+
+/* Top band: QR code left, clinic header centre, classification marks right. The
+   header keeps the middle column so the clinic name stays optically centred on
+   the sheet rather than being pushed off by the QR code. */
+.print-doc .rx-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.print-doc .rx-top-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.print-doc .rx-qr {
+  flex: none;
+  width: 22mm;
+  height: 22mm;
+  margin-top: 1mm;
+}
+
+.print-doc .rx-top-marks {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  padding-top: 1mm;
+}
+
+/* The dispensing class governs how the sheet must be stored, so it is boxed to
+   be legible at a glance across a counter. */
+.print-doc .rx-category {
+  font-size: 9pt;
+  font-weight: 700;
+  border: 1pt solid #000;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+
+.print-doc .rx-status {
+  font-size: 8.5pt;
+  border: 0.5pt solid #000;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.print-doc .rx-status.is-refund {
+  font-weight: 700;
+}
+
+/* Rp. opens the drug list; the rule under it separates orders from identity. */
+.print-doc .rx-rp {
+  font-size: 12pt;
+  font-weight: 700;
+  font-style: italic;
+  padding: 5px 0 0;
+}
+
+/* ---------- Prescription drug list ---------- */
+
+.print-doc .rx-groups {
+  padding: 4px 0;
+}
+
+.print-doc .rx-group {
+  padding: 3px 0;
+  break-inside: avoid;
+}
+
+.print-doc .rx-group-head {
+  font-size: 9.5pt;
+  font-weight: 700;
+}
+
+/* Infusion groups are braced so it is unambiguous which drugs share a bottle. */
+.print-doc .rx-group.is-infusion .rx-group-items {
+  border-left: 1pt solid #000;
+  padding-left: 6px;
+  margin-left: 2px;
+}
+
+.print-doc .rx-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 9.5pt;
+}
+
+.print-doc .rx-item-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.print-doc .rx-item-qty {
+  flex: none;
+}
+
+.print-doc .rx-group-usage {
+  font-size: 9pt;
+  padding-left: 8px;
+}
+
+.print-doc .rx-group-note {
+  font-size: 9pt;
+  padding-left: 8px;
+}
+
+/* Per-drug directions, indented under the drug they belong to. */
+.print-doc .rx-item-usage {
+  font-size: 8.5pt;
+  padding-left: 14px;
+}
+
+/* Order-wide directions, closing the drug list above the end marker. */
+.print-doc .rx-summary {
+  font-size: 9.5pt;
+  padding: 4px 0 2px;
+}
+
+/* Every free-text line carries a label, so 用法 and 备注 can be told apart at a
+   glance instead of reading as one run-on instruction. */
+.print-doc .rx-tag {
+  font-weight: 700;
+}
+
+.print-doc .rx-end {
+  font-size: 9pt;
+  text-align: center;
+  padding-top: 4px;
+}
+
+/* `margin-top: auto` inside the sheet's flex column: the signature block falls to
+   the foot of the page however short the drug list is, which is what stops a drug
+   being written in by hand under the last printed line. */
+.print-doc .rx-foot {
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* A5 portrait is 124mm of content width — four field columns would leave no room
+   for a value, so the identity band halves to two. The paper class sits on the
+   sheet wrapper, not the document, hence the descendant selector. */
+.paper-a5 .print-doc .doc-fields {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.paper-a5 .print-doc .doc-clinic-name {
+  font-size: 13pt;
+}
+
+.paper-a5 .print-doc .doc-title {
+  font-size: 12pt;
+  letter-spacing: 3px;
+}
+
+/* ---------- Medical record ---------- */
+
+.print-doc .mr-vitals {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 2px 12px;
+  font-size: 9.5pt;
+}
+
+.print-doc .mr-block {
+  padding: 4px 0;
+  break-inside: avoid;
+}
+
+.print-doc .mr-block-label {
+  font-weight: 700;
+  font-size: 10pt;
+}
+
+.print-doc .mr-block-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.print-doc .mr-addendum {
+  border-top: 0.5pt dashed #666;
+  padding-top: 4px;
+  margin-top: 4px;
+  font-size: 9.5pt;
+  break-inside: avoid;
+}
+
+/* ---------- Receipt roll ---------- */
+
+.print-doc.is-roll {
+  font-family: 'Songti SC', 'SimSun', 'Noto Sans Mono CJK SC', monospace;
+  font-size: 9pt;
+  line-height: 1.45;
+  padding: 2mm 0;
+}
+
+.print-doc.is-roll .rc-center {
+  text-align: center;
+}
+
+.print-doc.is-roll .rc-clinic-name {
+  font-size: 11pt;
+  font-weight: 700;
+}
+
+/* The document type, on its own line under the issuer. */
+.print-doc.is-roll .rc-doc-title {
+  font-size: 10pt;
+  font-weight: 700;
+  letter-spacing: 2px;
+  padding-bottom: 2px;
+}
+
+.print-doc.is-roll .rc-meta {
+  font-size: 8pt;
+}
+
+.print-doc.is-roll .rc-rule {
+  border-top: 0.5pt dashed #000;
+  margin: 3px 0;
+}
+
+.print-doc.is-roll .rc-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Column headers, ruled off from the rows so the block reads as a table even though
+   each row is stacked rather than laid out in columns. */
+.print-doc.is-roll .rc-item-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 8pt;
+  font-weight: 700;
+  border-bottom: 0.5pt solid #000;
+  padding-bottom: 1px;
+}
+
+/* The second header line labels the indented detail row, so it is indented to match
+   and carries no rule of its own. */
+.print-doc.is-roll .rc-item-head-detail {
+  font-weight: 400;
+  border-bottom: 0;
+  padding-left: 6px;
+  padding-bottom: 0;
+}
+
+/* Keep a drug's name, spec, and money on one page of the roll. */
+.print-doc.is-roll .rc-item {
+  break-inside: avoid;
+  padding-top: 2px;
+}
+
+.print-doc.is-roll .rc-item-name {
+  word-break: break-word;
+}
+
+.print-doc.is-roll .rc-item-spec {
+  padding-left: 6px;
+  font-size: 8pt;
+}
+
+.print-doc.is-roll .rc-item-detail {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  padding-left: 6px;
+  font-size: 8.5pt;
+}
+
+.print-doc.is-roll .rc-total {
+  font-weight: 700;
+  font-size: 10pt;
+}
+
+.print-doc.is-roll .rc-refund {
+  font-weight: 700;
+}
+
+.print-doc.is-roll .rc-qr-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 0;
+}
+
+.print-doc.is-roll .rc-qr {
+  width: 26mm;
+  height: 26mm;
+}
+
+/* The raw order id under the code, so it is still usable if the QR will not scan
+   off a faded thermal print. */
+.print-doc.is-roll .rc-order-id {
+  font-size: 6.5pt;
+  word-break: break-all;
+}
+
+/* Mandatory notices. Justified and full-width: on a narrow roll a ragged edge
+   wastes the line length these paragraphs need. */
+.print-doc.is-roll .rc-policy {
+  font-size: 7.5pt;
+  line-height: 1.35;
+  text-align: justify;
+  padding-top: 3px;
+}
+
+.print-doc.is-roll .rc-footer {
+  text-align: center;
+  font-size: 8pt;
+  padding-top: 4px;
+}
+
+/* ---------- On-screen preview ---------- */
+
+/* The preview renders the identical markup, scaled to fit the dialog, so what is
+   previewed cannot drift from what prints. */
+.print-preview-stage {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  overflow: auto;
+  background: rgb(120 130 140 / 0.18);
+  border-radius: 8px;
+}
+
+/* The page box is sized in the component; the document stretches to fill it so a
+   footer pinned with `margin-top: auto` previews where it will actually print. */
+.print-preview-page {
+  background: #fff;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.18);
+  display: flex;
+  flex-direction: column;
+}
+
+.print-preview-toolbar {
+  padding-bottom: 10px;
+}
+
+.print-preview-page .print-doc {
+  padding: 12mm;
+  flex: 1;
+}
+
+.print-preview-page .print-doc.is-roll {
+  padding: 4mm 3mm;
+}

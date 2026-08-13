@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, Modal, Select, Space, Tag, Typography } from 'antd';
 import { Copy, Droplets, Plus, Trash2 } from 'lucide-react';
@@ -31,30 +31,110 @@ function cloneGroup(group: GroupValue): GroupValue {
   return { ...group, items: (group.items || []).map((item) => ({ ...item })) };
 }
 
-/**
- * Which drugs may fill a slot, from the catalogue's declared injection_role.
- * A solvent slot takes only carriers; an additive slot takes only injectables
- * (a carrier can also be the sole content of a bottle, so it stays eligible);
- * a single-drug line takes anything.
- */
-function fitsRole(drug: DrugRow, role: PrescriptionItemRole): boolean {
-  const injectionRole = drug.injection_role || 'NONE';
-  if (role === 'SOLVENT') return injectionRole === 'SOLVENT';
-  if (role === 'ADDITIVE') return injectionRole !== 'NONE';
-  return true;
-}
-
 function drugLabel(drug: DrugRow, available: number, t: (key: string, options?: Record<string, unknown>) => string): string {
   return `${drug.product_name || drug.generic_name} · ${drug.generic_name} · ${drug.specification} · ${t('prescriptions.stockAvailable', { count: available })}`;
+}
+
+/** The role filter the API applies for a slot. A single-drug line takes anything. */
+function roleFilterOf(role: PrescriptionItemRole): string | undefined {
+  return role === 'SINGLE' ? undefined : role;
+}
+
+const NO_DRUGS: DrugRow[] = [];
+
+type DrugPickerProps = {
+  role: PrescriptionItemRole;
+  value?: string;
+  onChange?: (value: string | undefined) => void;
+  placeholder: string;
+  /** Drugs already on the order that this slot may not repeat. */
+  blockedIds: string[];
+  stockByDrug: Map<string, number>;
+  /** Lets the parent resolve min_unit and injection_role for any drug seen here. */
+  onLoaded: (drugs: DrugRow[]) => void;
+};
+
+/**
+ * One drug slot's select. Each slot owns its own query, so typing in one line no
+ * longer swaps out the options under every other line — the previous shared search
+ * state made a picked drug vanish from its own dropdown as soon as a sibling was
+ * searched, which is why a chosen drug could not be cleared or replaced.
+ *
+ * The role filter is applied by the API, so a solvent slot lists carriers without
+ * the operator having to search for one first.
+ */
+function DrugPicker({ role, value, onChange, placeholder, blockedIds, stockByDrug, onLoaded }: DrugPickerProps) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState('');
+  const roleFilter = roleFilterOf(role);
+  const drugs = useQuery<{ items: DrugRow[] }>({
+    queryKey: ['drugs', 'prescription-slot', roleFilter ?? 'ANY', search],
+    queryFn: async () => (await api.get('/inventory/drugs', { params: { search: search || undefined, injection_role: roleFilter, page_size: 50 } })).data,
+    // Options are re-read as the operator types, so holding the previous page keeps
+    // the list from flashing empty between keystrokes.
+    placeholderData: (previous) => previous,
+  });
+  // A shared empty array, so an unresolved query does not hand the effect below a
+  // fresh identity on every render.
+  const rows = drugs.data?.items || NO_DRUGS;
+  useEffect(() => { if (rows.length) onLoaded(rows); }, [rows, onLoaded]);
+  // The selected drug may not be in the current page of results — it was picked
+  // under a different search. Without this the select renders a bare UUID and the
+  // clear affordance is the only way back out.
+  const selected = useQuery<DrugRow>({
+    queryKey: ['drug', value],
+    queryFn: async () => (await api.get(`/inventory/drugs/${value}`)).data,
+    enabled: Boolean(value) && !rows.some((row) => row.id === value),
+  });
+  useEffect(() => { if (selected.data) onLoaded([selected.data]); }, [selected.data, onLoaded]);
+  const listed = selected.data && !rows.some((row) => row.id === selected.data?.id) ? [selected.data, ...rows] : rows;
+  const options = listed.map((drug) => {
+    const available = stockByDrug.get(drug.id) || 0;
+    return {
+      value: drug.id,
+      // The current value is never disabled: an out-of-stock drug already on the
+      // order must stay selectable, or the field cannot round-trip.
+      disabled: drug.id !== value && (available <= 0 || blockedIds.includes(drug.id)),
+      label: drugLabel(drug, available, t),
+    };
+  });
+  return (
+    <Select
+      showSearch
+      allowClear
+      filterOption={false}
+      value={value}
+      onChange={(next: string | undefined) => onChange?.(next ?? undefined)}
+      onSearch={setSearch}
+      // Reset to the unfiltered list once the dropdown closes, so reopening the
+      // slot does not show the leftovers of the last search.
+      onDropdownVisibleChange={(open) => { if (!open) setSearch(''); }}
+      loading={drugs.isFetching}
+      notFoundContent={drugs.isFetching ? t('common.loading') : t('prescriptions.noDrugMatch')}
+      placeholder={placeholder}
+      style={{ width: 250 }}
+      options={options}
+    />
+  );
 }
 
 export function PrescriptionCreateModal({ patientId, patientName, medicalRecordId, prescription, open, onClose, onCreated }: Props) {
   const { t } = useTranslation();
   const [form] = Form.useForm<FormValues>();
-  const [drugSearch, setDrugSearch] = useState('');
   const watchedGroups = (Form.useWatch('groups', form) || []) as GroupValue[];
   const notify = useNotifications((state) => state.push);
-  const drugs = useQuery<{ items: DrugRow[] }>({ queryKey: ['drugs', 'prescription-select', drugSearch], queryFn: async () => (await api.get('/inventory/drugs', { params: { search: drugSearch || undefined, page_size: 50 } })).data, enabled: open });
+  // Every drug any slot has loaded, so min_unit and route eligibility can be
+  // resolved for a drug regardless of which slot's search surfaced it.
+  const [seenDrugs, setSeenDrugs] = useState<Map<string, DrugRow>>(new Map());
+  const rememberDrugs = useCallback((rows: DrugRow[]) => {
+    setSeenDrugs((previous) => {
+      const unseen = rows.filter((row) => previous.get(row.id) !== row);
+      if (!unseen.length) return previous;
+      const next = new Map(previous);
+      unseen.forEach((row) => next.set(row.id, row));
+      return next;
+    });
+  }, []);
   const inventory = useQuery<{ items: InventoryRow[] }>({ queryKey: ['inventory-overview', 'prescription-select'], queryFn: async () => (await api.get('/inventory/overview', { params: { page_size: 100 } })).data, enabled: open });
   const stockByDrug = useMemo(() => (inventory.data?.items || []).reduce((map, row) => {
     const expiry = new Date(`${row.expire_date}T23:59:59`);
@@ -62,7 +142,7 @@ export function PrescriptionCreateModal({ patientId, patientName, medicalRecordI
     const sellable = Number(row.sellable_quantity_min ?? Math.max(Number(row.available_quantity_min || 0) - Number(row.reserved_quantity_min || 0), 0));
     return map.set(row.drug_id, (map.get(row.drug_id) || 0) + Math.max(sellable, 0));
   }, new Map<string, number>()), [inventory.data]);
-  const drugById = useMemo(() => new Map((drugs.data?.items || []).map((item) => [item.id, item])), [drugs.data]);
+  const drugById = seenDrugs;
   const editing = Boolean(prescription?.id);
   const save = useMutation<{ id: string; prescription_no: string }, Error, FormValues>({
     mutationFn: async (values) => {
@@ -106,7 +186,6 @@ export function PrescriptionCreateModal({ patientId, patientName, medicalRecordI
   };
   useEffect(() => {
     if (!open) return;
-    setDrugSearch('');
     if (editing && prescription) {
       const existing: GroupValue[] = (prescription.groups || []).map((group) => ({
         group_type: group.group_type,
@@ -131,17 +210,14 @@ export function PrescriptionCreateModal({ patientId, patientName, medicalRecordI
       form.setFieldValue(['groups', groupIndex, 'items', itemIndex, 'quantity_min_unit'], expectedQuantity(item.dose_per_admin, group.frequency, group.days));
     });
   };
-  const optionsFor = (groupIndex: number, itemIndex: number, role: PrescriptionItemRole) => {
-    const currentGroup = watchedGroups[groupIndex];
-    const usedInGroup = (currentGroup?.items || []).filter((_, index) => index !== itemIndex).map((item) => item?.drug_id).filter(Boolean);
-    const usedInOtherSingles = watchedGroups.flatMap((group, index) => index !== groupIndex && group?.group_type === 'SINGLE' ? (group.items || []).map((item) => item?.drug_id) : []).filter(Boolean);
-    return (drugs.data?.items || [])
-      .filter((drug) => fitsRole(drug, role))
-      .map((drug) => {
-        const available = stockByDrug.get(drug.id) || 0;
-        const blocked = usedInGroup.includes(drug.id) || (role === 'SINGLE' && usedInOtherSingles.includes(drug.id));
-        return { value: drug.id, disabled: available <= 0 || blocked, label: drugLabel(drug, available, t) };
-      });
+  /** Drugs a slot may not repeat: another line in the same group, or the same drug
+   *  standing alone in a second single-drug group. */
+  const blockedIdsFor = (groupIndex: number, itemIndex: number, role: PrescriptionItemRole): string[] => {
+    const usedInGroup = (watchedGroups[groupIndex]?.items || []).filter((_, index) => index !== itemIndex).map((item) => item?.drug_id);
+    const usedInOtherSingles = role === 'SINGLE'
+      ? watchedGroups.flatMap((group, index) => index !== groupIndex && group?.group_type === 'SINGLE' ? (group.items || []).map((item) => item?.drug_id) : [])
+      : [];
+    return [...usedInGroup, ...usedInOtherSingles].filter((id): id is string => Boolean(id));
   };
   const minUnitOf = (drugId?: string) => drugById.get(drugId || '')?.min_unit || '';
   /** Keep the route legal: picking an ampoule on a PO line must not leave PO set. */
@@ -175,7 +251,24 @@ export function PrescriptionCreateModal({ patientId, patientName, medicalRecordI
         return <Space key={itemField.key} align="start" className={`prescription-line ${role === 'ADDITIVE' ? 'is-additive' : ''}`}>
           {infusion ? <Tag className="prescription-role-tag" color={role === 'SOLVENT' ? 'geekblue' : 'cyan'}>{t(role === 'SOLVENT' ? 'prescriptions.solvent' : 'prescriptions.additive')}</Tag> : null}
           <Form.Item name={[itemField.name, 'drug_id']} rules={[{ required: true, message: t('prescriptions.selectDrugRequired') }]}>
-            <Select showSearch filterOption={false} onSearch={setDrugSearch} onChange={(value: string) => onDrugPicked(groupIndex, itemIndex, value)} placeholder={t(role === 'SOLVENT' ? 'prescriptions.selectSolvent' : role === 'ADDITIVE' ? 'prescriptions.selectAdditive' : 'prescriptions.selectDrug')} style={{ width: 250 }} options={optionsFor(groupIndex, itemIndex, role)} />
+            <DrugPicker
+              role={role}
+              placeholder={t(role === 'SOLVENT' ? 'prescriptions.selectSolvent' : role === 'ADDITIVE' ? 'prescriptions.selectAdditive' : 'prescriptions.selectDrug')}
+              blockedIds={blockedIdsFor(groupIndex, itemIndex, role)}
+              stockByDrug={stockByDrug}
+              onLoaded={rememberDrugs}
+              // Form.Item chains this after its own value update, so drug_id is
+              // already stored by the time this runs.
+              onChange={(value) => {
+                // Clearing the drug invalidates the dose and quantity derived from it.
+                if (!value) {
+                  form.setFieldValue(['groups', groupIndex, 'items', itemIndex, 'dose_per_admin'], undefined);
+                  form.setFieldValue(['groups', groupIndex, 'items', itemIndex, 'quantity_min_unit'], 1);
+                } else {
+                  onDrugPicked(groupIndex, itemIndex, value);
+                }
+              }}
+            />
           </Form.Item>
           <Form.Item name={[itemField.name, 'dose_per_admin']} tooltip={t('prescriptions.dosePerAdmin')}>
             <InputNumber min={1} disabled={!drugId} placeholder={t('prescriptions.dosePerAdmin')} style={{ width: 120 }} addonAfter={minUnitOf(drugId) || undefined} onChange={() => recalculate(groupIndex)} />
