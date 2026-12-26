@@ -16,7 +16,7 @@ Nekolinic 是面向小型诊所的临床、药房与运营一体化工作台。�
 - 中文、英文和日文 `ja-JP` 界面；
 - 浅色蓝绿色主题、深色洋红主题和按用户隔离的显示偏好；
 - 背景图片上传、图库、轮换、模糊与动态遮罩；
-- PostgreSQL 开发 schema 由 `0001_initial_baseline.py` 和兼容性迁移 `0002_retail_returns.py` 组成；正式发布后再从新的迁移版本维护变更。
+- PostgreSQL 开发 schema 使用 `0001_initial_baseline.py` 和增量迁移（当前至 `0007_return_review.py`）；正式发布后再从新的迁移版本维护变更。
 
 ## 技术栈
 
@@ -67,7 +67,8 @@ reNekolinic/
 ├── migrations/
 │   └── alembic/versions/
 │       ├── 0001_initial_baseline.py
-│       └── 0002_retail_returns.py
+│       ├── 0002_retail_returns.py … 0006_patient_age.py
+│       └── 0007_return_review.py
 ├── scripts/
 │   └── import_icd10.py
 ├── logs/                         # 本地运行日志，不提交
@@ -124,13 +125,13 @@ NEKOLINIC_RELEASE_URL=https://github.com/moeyukisako/reNekolinic/releases
 
 ## 初始化开发数据库
 
-当前开发环境以 `0001_initial_baseline.py` 为完整 schema 基线，并用 `0002_retail_returns.py` 为已有开发数据库补充匿名零售退货兼容性：
+新数据库和已有开发数据库均使用以下命令升级到最新版本，无须清库：
 
 ```cmd
 python -m alembic upgrade head
 ```
 
-如果数据库是全新的，Alembic 会按顺序执行两个 revision，创建完整 schema、索引、审计触发器和 PostgreSQL 扩展；`0002` 会允许没有患者的零售退货单。
+Alembic 会依次应用缺失的迁移。`0007_return_review` 增加退款拒绝原因、退药审核中状态，并回填缺失的药品拼音码。
 
 如果需要清空当前开发数据库，可以只重置 `public` schema：
 
@@ -295,13 +296,13 @@ operator = Depends(require_permission(PERM_INVENTORY_READ))
 - 低库存、无库存和临期库存分别展示；
 - 库存调整必须填写原因并生成库存流水和审计记录；
 - 库存调整支持在权限允许范围内查询和撤销；
-- 发药按照 FEFO 选择最早有效期批次。
+- 发药必须核对批次有效期。已付款订单的预留批次过期时，在药房重新按 FEFO 分配，核对后再发药。库存不足时原预留不变。
 
 ### 支付、退款和采购退货
 
 - 现金支付也必须经过“登记收款”和“确认收款”两个阶段；
 - 支付宝、微信或聚合支付可以填写平台订单号；
-- 患者退药生成与处方关联的退药/退费单；
+- 处方与零售退药生成关联的退药/退费单；审核前单独保管，确认后才重新入库或报损，拒绝时保留申请原因与拒绝原因；
 - 供应商退货生成与采购单关联的供应商退货单；
 - 退货数量不能超过剩余可退数量；
 - 退款和退货单保留后续财务系统接入所需的金额、渠道和平台字段。
@@ -466,7 +467,7 @@ GET /api/v1/system/version
 - 部署前应重新审查 CORS、文件上传、反向代理、HTTPS、备份和数据库账号权限。
 ### Current Development Migrations
 
-The development schema is represented by `migrations/alembic/versions/0001_initial_baseline.py` plus `0002_retail_returns.py`. The first revision creates the complete schema; the second keeps already-created development databases compatible with anonymous retail return documents. Run `python -m alembic upgrade head` for a new or reset database. Once a release is deployed, never rewrite or delete an applied revision; add a new migration for every schema change.
+The development migration chain currently runs from `0001_initial_baseline` to `0007_return_review`. Run `python -m alembic upgrade head` for new and existing databases. Once a release is deployed, never rewrite or delete an applied revision; add a new migration for every schema change.
 
 ICD-10 master data is imported from the supplied workbook with:
 

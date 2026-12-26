@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Col, Form, Input, InputNumber, List, Modal, Row, Select, Space, Tag, Typography, type FormInstance } from 'antd';
 import { FilePlus2, Plus, Save, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { getDraft, setDraft, clearDraft } from './recordDrafts';
 import { api } from '../../api';
 import { formatDate } from '../../shared/format';
 import { useNotifications } from '../../stores';
@@ -36,7 +37,7 @@ type RecordForm = Omit<MedicalRecordData, 'id' | 'patient_id' | 'diagnosis' | 'd
 
 function normalizeRecordValues(value: Partial<RecordForm>) {
   return JSON.stringify({
-    diagnoses: (value.diagnoses || []).map((diagnosis) => ({ icd_code: diagnosis?.icd_code || '', disease_name: diagnosis?.disease_name || '', description: diagnosis?.description || '' })),
+    diagnoses: (value.diagnoses || []).map((diagnosis) => ({ icd_code: diagnosis?.icd_code || '', description: diagnosis?.description || '' })),
     height_cm: value.height_cm ?? null,
     weight_kg: value.weight_kg ?? null,
     temperature_c: value.temperature_c ?? null,
@@ -51,13 +52,14 @@ function normalizeRecordValues(value: Partial<RecordForm>) {
   });
 }
 
-type Props = { patientId: string; record?: MedicalRecordData; onSaved: () => void; onCancel?: () => void; onDirtyChange?: (dirty: boolean) => void };
+type Props = { patientId: string; record?: MedicalRecordData; onSaved: () => void; onCancel?: () => void };
 
-export function MedicalRecordEditor({ patientId, record, onSaved, onCancel: providedOnCancel, onDirtyChange }: Props) {
+export function MedicalRecordEditor({ patientId, record, onSaved, onCancel: providedOnCancel }: Props) {
   const { t } = useTranslation();
   const [form] = Form.useForm<RecordForm>();
   const [addendumOpen, setAddendumOpen] = useState(false);
   const [addendumForm] = Form.useForm<{ content: string }>();
+  const draftKey = patientId + ':' + (record?.id ?? 'new');
   const [initialSnapshot, setInitialSnapshot] = useState('');
   const autoSaveRef = useRef(false);
   const failedAutoSaveSnapshotRef = useRef<string | undefined>(undefined);
@@ -68,7 +70,11 @@ export function MedicalRecordEditor({ patientId, record, onSaved, onCancel: prov
       const payload = { ...values, details: values.notes ? { notes: values.notes } : {}, allergy_history: values.allergy_history || t('patients.knownAllergy') };
       return record ? (await api.patch(`/patients/${patientId}/medical-records/${record.id}`, payload)).data : (await api.post(`/patients/${patientId}/medical-records`, payload)).data;
     },
-    onSuccess: () => { const automatic = autoSaveRef.current; autoSaveRef.current = false; failedAutoSaveSnapshotRef.current = undefined; if (!automatic) notify({ title: t('patients.recordSaved', { defaultValue: 'Medical record saved' }), message: t('patients.recordSavedDetail', { defaultValue: 'The medical record has been updated.' }), level: 'success' }); void client.invalidateQueries({ queryKey: ['patient-records', patientId] }); onSaved(); },
+    onSuccess: (_, submitted) => {
+      const saved = normalizeRecordValues(submitted);
+      if (getDraft(draftKey) === saved) clearDraft(draftKey);
+      setInitialSnapshot(saved);
+      const automatic = autoSaveRef.current; autoSaveRef.current = false; failedAutoSaveSnapshotRef.current = undefined; if (!automatic) notify({ title: t('patients.recordSaved', { defaultValue: 'Medical record saved' }), message: t('patients.recordSavedDetail', { defaultValue: 'The medical record has been updated.' }), level: 'success' }); void client.invalidateQueries({ queryKey: ['patient-records', patientId] }); onSaved(); },
     onError: (error: unknown) => { autoSaveRef.current = false; failedAutoSaveSnapshotRef.current = normalizeRecordValues(form.getFieldsValue(true)); const detail = (error as { response?: { data?: { error?: { message?: string } } } }).response?.data?.error?.message; notify({ title: t('patients.recordSaveFailed', { defaultValue: 'Medical record save failed' }), message: detail || t('patients.recordSaveFailedDetail', { defaultValue: 'Check the required fields and diagnosis snapshots.' }), level: 'error' }); },
   });
   const addendum = useMutation({
@@ -76,27 +82,24 @@ export function MedicalRecordEditor({ patientId, record, onSaved, onCancel: prov
     onSuccess: () => { setAddendumOpen(false); addendumForm.resetFields(); void client.invalidateQueries({ queryKey: ['patient-records', patientId] }); notify({ title: t('patients.addendumSaved', { defaultValue: 'Addendum saved' }), message: t('patients.addendumSavedDetail', { defaultValue: 'The correction has been appended to the medical record.' }), level: 'success' }); },
   });
   const watchedValues = Form.useWatch([], form);
-  const dirty = useMemo(() => Boolean(initialSnapshot) && normalizeRecordValues(watchedValues || {}) !== initialSnapshot, [initialSnapshot, watchedValues]);
-  const onCancel = providedOnCancel ? () => providedOnCancel() : undefined;
+  const dirty = useMemo(() => Boolean(initialSnapshot) && normalizeRecordValues(watchedValues || {})  !== initialSnapshot, [initialSnapshot, watchedValues]);
+  const onCancel = providedOnCancel ? () => { clearDraft(draftKey); providedOnCancel(); } : undefined;
   useEffect(() => {
-    onDirtyChange?.(dirty);
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nekolinic:record-dirty', { detail: { patientId, recordId: record?.id || 'new', dirty } }));
-  }, [dirty, onDirtyChange, patientId]);
-  useEffect(() => () => {
-    onDirtyChange?.(false);
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nekolinic:record-dirty', { detail: { patientId, recordId: record?.id || 'new', dirty: false } }));
-  }, [onDirtyChange, patientId, record?.id]);
+    if (record?.is_locked) { clearDraft(draftKey); return; }
+    const original = record ? { ...record, notes: record.details?.notes } : {
+      diagnoses: [{ icd_code: '', description: '' }], allergy_history: t('patients.knownAllergy'),
+    };
+    const cached = getDraft(draftKey);
+    form.setFieldsValue(cached ? JSON.parse(cached) : original);
+    setInitialSnapshot(normalizeRecordValues(original));
+  }, [draftKey, form, record, t]);
+
   useEffect(() => {
-    if (!record) {
-      form.resetFields();
-      form.setFieldsValue({ diagnoses: [{ icd_code: '', disease_name: '', description: '' }], allergy_history: t('patients.knownAllergy') });
-      setInitialSnapshot(normalizeRecordValues({ diagnoses: [{ icd_code: '', disease_name: '', description: '' }], allergy_history: t('patients.knownAllergy') }));
-    } else {
-      form.setFieldsValue({ ...record, diagnoses: record.diagnoses.length ? record.diagnoses : [{ icd_code: '', disease_name: '', description: '' }], notes: record.details?.notes });
-      setInitialSnapshot(normalizeRecordValues({ ...record, diagnoses: record.diagnoses.length ? record.diagnoses : [{ icd_code: '', disease_name: '', description: '' }], notes: record.details?.notes }));
-    }
-    onDirtyChange?.(false);
-  }, [form, record, t, onDirtyChange]);
+    if (!dirty || record?.is_locked) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, record?.is_locked]);
   useEffect(() => {
     if (!record || record.is_locked || !dirty || save.isPending) return;
     if (failedAutoSaveSnapshotRef.current === normalizeRecordValues(form.getFieldsValue(true))) return;
@@ -105,12 +108,17 @@ export function MedicalRecordEditor({ patientId, record, onSaved, onCancel: prov
       form.submit();
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [dirty, form, record, save.isPending]);
+  }, [dirty, form, record, save.isPending, watchedValues]);
   const readerText = (value?: string | number | null) => value === null || value === undefined || value === '' ? t('common.none') : String(value);
   const content = record && record.is_locked ? <>
     <DescriptionsBlock record={record} readerText={readerText} t={t} />
     {record.allows_addendum ? <Space direction="vertical" style={{ width: '100%' }}><Typography.Title level={5}>{t('patients.addenda', { defaultValue: 'Addenda' })}</Typography.Title>{record.addenda.length ? <List size="small" dataSource={record.addenda} renderItem={(item) => <List.Item><List.Item.Meta title={`${t('patients.addendumPrefix', { defaultValue: 'Supplement/correction' })} · ${item.author_name || item.author_id} · ${formatDate(item.created_at)}`} description={item.content} /></List.Item>} /> : <Typography.Text type="secondary">{t('patients.noAddenda', { defaultValue: 'No addenda' })}</Typography.Text>}<Button icon={<FilePlus2 size={15} />} onClick={() => setAddendumOpen(true)}>{t('patients.addAddendum', { defaultValue: 'Add supplement/correction' })}</Button></Space> : null}
-  </> : <Form form={form} layout="vertical" onFinish={(values) => save.mutate(values)} onFinishFailed={() => { autoSaveRef.current = false; failedAutoSaveSnapshotRef.current = normalizeRecordValues(form.getFieldsValue(true)); }}><DiagnosisFields form={form} t={t} /><ClinicalFields t={t} /><Space><Button icon={<Save size={15} />} type="primary" htmlType="submit" loading={save.isPending}>{t('common.save')}</Button>{onCancel ? <Button icon={<X size={15} />} onClick={onCancel}>{t('common.cancel')}</Button> : null}</Space></Form>;
+  </> : <Form form={form} layout="vertical" onValuesChange={(_, values) => {
+    const snapshot = normalizeRecordValues(values);
+    if (snapshot === initialSnapshot && !save.isPending) clearDraft(draftKey);
+    else setDraft(draftKey, snapshot);
+    failedAutoSaveSnapshotRef.current = undefined;
+  }} onFinish={(values) => save.mutate(values)} onFinishFailed={() => { autoSaveRef.current = false; failedAutoSaveSnapshotRef.current = normalizeRecordValues(form.getFieldsValue(true)); }}><DiagnosisFields form={form} t={t} /><ClinicalFields t={t} /><Space><Button icon={<Save size={15} />} type="primary" htmlType="submit" loading={save.isPending}>{t('common.save')}</Button>{onCancel ? <Button icon={<X size={15} />} onClick={onCancel}>{t('common.cancel')}</Button> : null}</Space></Form>;
   const title = record?.is_locked ? t('patients.readOnlyRecord', { defaultValue: 'Read-only record' }) : record ? t('patients.editRecord', { defaultValue: 'Edit medical record' }) : t('patients.newRecordEditor', { defaultValue: 'New medical record' });
   return <Card size="small" className="medical-record-editor" title={title}>{record && !record.is_locked ? <Typography.Text type="secondary" className="record-lock-hint">{t('patients.recordUnlockedHint', { defaultValue: 'This record remains editable until a linked prescription is confirmed.' })}</Typography.Text> : null}{content}<Modal title={t('patients.addAddendum', { defaultValue: 'Add supplement/correction' })} open={addendumOpen} onCancel={() => setAddendumOpen(false)} onOk={() => addendumForm.submit()} okButtonProps={{ loading: addendum.isPending }}><Form form={addendumForm} layout="vertical" onFinish={(values) => addendum.mutate(values)}><Form.Item name="content" label={t('patients.addendumContent', { defaultValue: 'Supplement/correction' })} rules={[{ required: true, min: 1 }]}><Input.TextArea rows={5} placeholder={t('patients.addendumPlaceholder', { defaultValue: 'Example: Supplement/correction: ...' })} /></Form.Item></Form></Modal></Card>;
 }
@@ -118,7 +126,7 @@ export function MedicalRecordEditor({ patientId, record, onSaved, onCancel: prov
 function DiagnosisFields({ form, t }: { form: FormInstance<RecordForm>; t: (key: string, options?: Record<string, unknown>) => string }) {
   const [search, setSearch] = useState('');
   const icd = useQuery<{ code: string; disease_name: string; pinyin_code: string }[]>({ queryKey: ['icd-codes', search], queryFn: async () => (await api.get('/icd-codes', { params: { search, limit: 50 } })).data });
-  return <div className="record-diagnosis-fields"><div className="detail-section-title"><Typography.Title level={5}>{t('patients.diagnoses', { defaultValue: 'ICD diagnoses' })}</Typography.Title><Typography.Text type="secondary">{t('patients.primaryDiagnosisHint', { defaultValue: 'The first diagnosis is always the primary diagnosis.' })}</Typography.Text></div><Form.List name="diagnoses">{(fields, { add, remove }) => <>{fields.map((field, index) => <div key={field.key} className="diagnosis-editor-row"><Tag color={index === 0 ? 'blue' : 'default'}>{index === 0 ? t('patients.primaryDiagnosis', { defaultValue: 'Primary' }) : t('patients.secondaryDiagnosis', { defaultValue: 'Secondary' })}</Tag><Form.Item {...field} name={[field.name, 'icd_code']} rules={[{ required: true }]}><Select showSearch filterOption={false} onSearch={setSearch} loading={icd.isLoading} placeholder={t('patients.selectIcd', { defaultValue: 'Search ICD code or disease' })} options={(icd.data || []).map((item) => ({ value: item.code, label: `${item.code} · ${item.disease_name} · ${item.pinyin_code}` }))} /></Form.Item><Form.Item {...field} name={[field.name, 'description']} className="diagnosis-description" rules={[{ required: true }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} placeholder={t('patients.diagnosisDescription', { defaultValue: 'Description' })} /></Form.Item>{index > 0 ? <Button type="text" danger onClick={() => remove(field.name)}>{t('common.remove', { defaultValue: 'Remove' })}</Button> : null}</div>)}<Button icon={<Plus size={15} />} type="dashed" onClick={() => add({ icd_code: '', description: '' })}>{t('patients.addDiagnosis', { defaultValue: 'Add diagnosis' })}</Button></>}</Form.List></div>;
+  return <div className="record-diagnosis-fields"><div className="detail-section-title"><Typography.Title level={5}>{t('patients.diagnoses', { defaultValue: 'ICD diagnoses' })}</Typography.Title><Typography.Text type="secondary">{t('patients.primaryDiagnosisHint', { defaultValue: 'The first diagnosis is always the primary diagnosis.' })}</Typography.Text></div><Form.List name="diagnoses">{(fields, { add, remove }) => <>{fields.map((field, index) => <div key={field.key} className="diagnosis-editor-row"><Tag color={index === 0 ? 'blue' : 'default'}>{index === 0 ? t('patients.primaryDiagnosis', { defaultValue: 'Primary' }) : t('patients.secondaryDiagnosis', { defaultValue: 'Secondary' })}</Tag><Form.Item name={[field.name, 'icd_code']} rules={[{ required: true }]}><Select showSearch filterOption={false} onSearch={setSearch} loading={icd.isLoading} placeholder={t('patients.selectIcd', { defaultValue: 'Search ICD code or disease' })} options={(icd.data || []).map((item) => ({ value: item.code, label: `${item.code} · ${item.disease_name} · ${item.pinyin_code}` }))} /></Form.Item><Form.Item name={[field.name, 'description']} className="diagnosis-description" rules={[{ required: true }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 3 }} placeholder={t('patients.diagnosisDescription', { defaultValue: 'Description' })} /></Form.Item>{index > 0 ? <Button type="text" danger onClick={() => remove(field.name)}>{t('common.remove', { defaultValue: 'Remove' })}</Button> : null}</div>)}<Button icon={<Plus size={15} />} type="dashed" onClick={() => add({ icd_code: '', description: '' })}>{t('patients.addDiagnosis', { defaultValue: 'Add diagnosis' })}</Button></>}</Form.List></div>;
 }
 
 function ClinicalFields({ t }: { t: (key: string, options?: Record<string, unknown>) => string }) {

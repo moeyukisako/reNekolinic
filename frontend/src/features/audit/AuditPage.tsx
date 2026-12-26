@@ -70,7 +70,6 @@ function AuditOperationDetails({ eventId }: { eventId: string }) {
       columns={columns}
       dataSource={details.data}
       pagination={false}
-      scroll={{ x: 760 }}
       expandable={{
         expandedRowRender: (record) => (
           <div className="audit-change-grid">

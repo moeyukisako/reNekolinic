@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useIsFetching, useIsMutating } from '@tanstack/react-query';
 import { Badge, Button, Drawer, Layout, Menu, Popover, Space, theme as antTheme } from 'antd';
@@ -187,7 +187,7 @@ export function AppLayout() {
         />
       </Drawer>
       <main className="workspace">
-        <Outlet />
+        <Suspense fallback={<LoadingBar />}><Outlet /></Suspense>
       </main>
     </Layout>
   );

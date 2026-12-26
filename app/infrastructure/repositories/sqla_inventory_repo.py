@@ -39,7 +39,7 @@ class SqlAlchemyInventoryRepository:
         remaining = quantity_min_unit
         allocations: list[BatchAllocation] = []
         for batch in batches:
-            allocated = min(batch.available_quantity_min, remaining)
+            allocated = min(max(0, batch.available_quantity_min - batch.reserved_quantity_min), remaining)
             if allocated == 0:
                 continue
             batch.available_quantity_min -= allocated
@@ -92,7 +92,10 @@ class SqlAlchemyInventoryRepository:
         reservations.sort(key=lambda value: (value[1].expire_date, str(value[1].id)))
         remaining = quantity_min_unit
         allocations: list[BatchAllocation] = []
+        today = self._session.scalar(select(func.current_date()))
         for reservation, batch in reservations:
+            if batch.expire_date < today:
+                raise OutOfStockError("Reserved batch expired. Reallocate before dispensing.")
             allocated = min(reservation.quantity_min_unit, remaining)
             if allocated <= 0:
                 continue

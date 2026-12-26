@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { lazy, useEffect, useState } from 'react';
 import { ConfigProvider, App as AntApp, theme as antTheme } from 'antd';
 import enUS from 'antd/locale/en_US';
 import zhCN from 'antd/locale/zh_CN';
@@ -8,18 +8,19 @@ import { useAuth, usePreferences } from './stores';
 import { api } from './api';
 import { LoginPage } from './features/auth/LoginPage';
 import { AppLayout } from './layouts/AppLayout';
-import { DashboardPage } from './features/dashboard/DashboardPage';
-import { PatientsPage } from './features/patients/PatientsPage';
-import { PrescriptionsPage } from './features/prescriptions/PrescriptionsPage';
-import { PharmacyPage } from './features/pharmacy/PharmacyPage';
-import { PaymentsPage } from './features/payments/PaymentsPage';
-import { PurchasesPage } from './features/purchases/PurchasesPage';
-import { SettingsPage } from './features/settings/SettingsPage';
-import { AuditPage } from './features/audit/AuditPage';
 import { EmptyText } from './shared/components/EmptyText';
-import { RetailPage } from './features/retail/RetailPage';
 import { PrintProvider } from './shared/print/PrintProvider';
 import './styles.css';
+
+const DashboardPage = lazy(() => import('./features/dashboard/DashboardPage').then(module => ({ default: module.DashboardPage })));
+const PatientsPage = lazy(() => import('./features/patients/PatientsPage').then(module => ({ default: module.PatientsPage })));
+const PrescriptionsPage = lazy(() => import('./features/prescriptions/PrescriptionsPage').then(module => ({ default: module.PrescriptionsPage })));
+const PharmacyPage = lazy(() => import('./features/pharmacy/PharmacyPage').then(module => ({ default: module.PharmacyPage })));
+const PaymentsPage = lazy(() => import('./features/payments/PaymentsPage').then(module => ({ default: module.PaymentsPage })));
+const PurchasesPage = lazy(() => import('./features/purchases/PurchasesPage').then(module => ({ default: module.PurchasesPage })));
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage').then(module => ({ default: module.SettingsPage })));
+const AuditPage = lazy(() => import('./features/audit/AuditPage').then(module => ({ default: module.AuditPage })));
+const RetailPage = lazy(() => import('./features/retail/RetailPage').then(module => ({ default: module.RetailPage })));
 
 function AuthGate() {
   const auth = useAuth();

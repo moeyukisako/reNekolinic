@@ -13,10 +13,11 @@ from app.api.schemas.return_schemas import PaymentRefundOrderResponse, RefundRej
 from app.api.schemas.pagination_schemas import PageResponse
 from app.domain.prescriptions import PrescriptionStatus
 from app.domain.access import PERM_PAYMENT_CREATE, PERM_PAYMENT_READ
-from app.infrastructure.database.models import InventoryBatch, InventoryTransaction, Patient, PatientReturn, PatientReturnItem, PaymentOrder, PaymentRefundOrder, Prescription, PrescriptionItem, User, WorkflowTask
+from app.infrastructure.database.models import Patient, PaymentOrder, PaymentRefundOrder, Prescription, PrescriptionItem, User, WorkflowTask
 from app.application.workflow_service import create_task, notify_event, record_event, resolve_tasks_for_aggregate
 from app.domain.exceptions import DuplicatePaymentOrderError, InvalidRequestError, InvalidStateTransitionError, ResourceNotFoundError
-from app.api.v1.endpoints.prescriptions import _order_aggregate_type, _reserve_inventory
+from app.application.services.refund_review import lock_refund, review_return
+from app.application.services.inventory_reservation import order_aggregate_type, reserve_inventory
 
 router = APIRouter(prefix="/prescriptions", tags=["payments"])
 payment_orders_router = APIRouter(prefix="/payments", tags=["payments"])
@@ -142,12 +143,13 @@ def confirm_payment(
     session: Session = Depends(get_database_session),
     current_operator=Depends(require_permission(PERM_PAYMENT_CREATE)),
 ) -> PaymentOrder:
-    order = session.scalar(select(PaymentOrder).where(PaymentOrder.id == payment_id).with_for_update())
+    source = session.scalar(select(PaymentOrder.prescription_id).where(PaymentOrder.id == payment_id))
+    prescription = session.get(Prescription, source, with_for_update=True) if source else None
+    order = session.get(PaymentOrder, payment_id, with_for_update=True)
     if order is None:
         raise ResourceNotFoundError("Payment order does not exist.")
     if order.status != "PENDING":
         raise InvalidStateTransitionError("Only pending payment orders can be confirmed.")
-    prescription = session.scalar(select(Prescription).where(Prescription.id == order.prescription_id).with_for_update())
     if prescription is None or prescription.status != PrescriptionStatus.CONFIRMED.value:
         raise InvalidStateTransitionError("Only a confirmed prescription can be paid.")
     order.status = "PAID"
@@ -172,11 +174,9 @@ def confirm_refund(
     session: Session = Depends(get_database_session),
     current_operator=Depends(require_permission(PERM_PAYMENT_CREATE)),
 ) -> PaymentRefundOrder:
-    refund = session.scalar(select(PaymentRefundOrder).where(PaymentRefundOrder.id == refund_id).with_for_update())
-    if refund is None:
-        raise ResourceNotFoundError("Refund order does not exist.")
-    if refund.status != "PENDING":
-        raise InvalidStateTransitionError("Only pending refund orders can be confirmed.")
+    _, refund = lock_refund(session, refund_id)
+    if refund.refund_type == 'MEDICATION_RETURN':
+        review_return(session, refund, current_operator.id)
     refund.status = "COMPLETED"
     event = record_event(session, event_type="refund.confirmed", aggregate_type="refund", aggregate_id=refund.id, operator_id=current_operator.id, payload={"prescription_id": str(refund.prescription_id)}, dedupe_key=f"refund.confirmed:{refund.id}")
     resolve_tasks_for_aggregate(session, "refund", refund.id, task_types={"REFUND_CONFIRM_PENDING"}, note="Refund confirmed")
@@ -193,23 +193,16 @@ def reject_refund(
     session: Session = Depends(get_database_session),
     current_operator=Depends(require_permission(PERM_PAYMENT_CREATE)),
 ) -> PaymentRefundOrder:
-    refund = session.scalar(select(PaymentRefundOrder).where(PaymentRefundOrder.id == refund_id).with_for_update())
-    if refund is None:
-        raise ResourceNotFoundError("Refund order does not exist.")
-    if refund.status != "PENDING":
-        raise InvalidStateTransitionError("Only pending refund orders can be rejected.")
-    prescription = session.scalar(select(Prescription).where(Prescription.id == refund.prescription_id).with_for_update())
-    if prescription is None:
-        raise ResourceNotFoundError("The source order does not exist.")
+    prescription, refund = lock_refund(session, refund_id)
     try:
         if refund.refund_type == "PRE_DISPENSE":
             if prescription.status != PrescriptionStatus.CANCELLED.value:
                 raise InvalidStateTransitionError("The pre-dispense refund source order is no longer cancelled.")
             items = list(session.scalars(select(PrescriptionItem).where(PrescriptionItem.prescription_id == prescription.id).order_by(PrescriptionItem.id)).all())
-            _reserve_inventory(session, prescription, items)
+            reserve_inventory(session, prescription, items)
             prescription.status = PrescriptionStatus.PAID.value
             prescription.cancellation_reason = None
-            aggregate_type = _order_aggregate_type(prescription)
+            aggregate_type = order_aggregate_type(prescription)
             event_type = "retail_order.refund_rejected" if aggregate_type == "retail_order" else "prescription.refund_rejected"
             event = record_event(session, event_type=event_type, aggregate_type=aggregate_type, aggregate_id=prescription.id, operator_id=current_operator.id, payload={"refund_id": str(refund.id), "reason": payload.reason}, dedupe_key=f"{event_type}:{refund.id}")
             task = session.scalar(select(WorkflowTask).where(WorkflowTask.aggregate_type == aggregate_type, WorkflowTask.aggregate_id == prescription.id, WorkflowTask.task_type == "DISPENSE_PENDING").with_for_update())
@@ -223,28 +216,14 @@ def reject_refund(
             else:
                 create_task(session, event, task_type="DISPENSE_PENDING", audience_role="nurse", priority=80, dedupe_key=f"DISPENSE:{prescription.id}")
         elif refund.refund_type == "MEDICATION_RETURN":
-            return_order = session.scalar(select(PatientReturn).where(PatientReturn.id == refund.patient_return_id).with_for_update()) if refund.patient_return_id else None
-            if return_order is None or return_order.status != "COMPLETED":
-                raise InvalidStateTransitionError("The medication return is no longer available for rejection.")
-            return_items = list(session.scalars(select(PatientReturnItem).where(PatientReturnItem.return_id == return_order.id).order_by(PatientReturnItem.batch_id, PatientReturnItem.id)).all())
-            batch_ids = sorted({item.batch_id for item in return_items if item.batch_id is not None}, key=str)
-            batches = {batch.id: batch for batch in session.scalars(select(InventoryBatch).where(InventoryBatch.id.in_(batch_ids)).order_by(InventoryBatch.id).with_for_update()).all()} if batch_ids else {}
-            for item in return_items:
-                if item.action != "RESTOCK":
-                    continue
-                batch = batches.get(item.batch_id)
-                if batch is None or batch.available_quantity_min < item.quantity_min_unit + batch.reserved_quantity_min:
-                    raise InvalidStateTransitionError("The returned stock has already been consumed and cannot be restored safely.")
-                batch.available_quantity_min -= item.quantity_min_unit
-                session.add(InventoryTransaction(batch_id=batch.id, transaction_type="ADJUSTMENT", quantity_delta_min_unit=-item.quantity_min_unit, source_type="REFUND_REJECTION", source_id=refund.id, operator_id=current_operator.id, reason=payload.reason))
-            return_order.status = "VOID"
+            review_return(session, refund, current_operator.id, payload.reason)
             event = record_event(session, event_type="refund.rejected", aggregate_type="refund", aggregate_id=refund.id, operator_id=current_operator.id, payload={"prescription_id": str(prescription.id), "reason": payload.reason}, dedupe_key=f"refund.rejected:{refund.id}")
         else:
             raise InvalidRequestError("Unsupported refund type.")
         resolve_tasks_for_aggregate(session, "refund", refund.id, task_types={"REFUND_CONFIRM_PENDING"}, note=f"Refund rejected: {payload.reason}")
         notify_event(session, event, {"event_type": event.event_type, "aggregate_type": event.aggregate_type, "aggregate_id": str(event.aggregate_id)})
         refund.status = "VOID"
-        refund.reason = f"Rejected: {payload.reason}"[:500]
+        refund.rejection_reason = payload.reason
         session.commit()
         session.refresh(refund)
         return refund

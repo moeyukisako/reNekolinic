@@ -21,18 +21,23 @@
 
 ## Database Lifecycle
 
-The current pre-release database uses two revisions:
+The current pre-release database uses the following migration chain:
 
 - `0001_initial_baseline.py` creates the complete development schema, indexes, extensions, and audit triggers.
 - `0002_retail_returns.py` is a compatibility change for existing development databases, allowing anonymous retail return documents by making `patient_returns.patient_id` nullable.
 
-New or reset development databases should be rebuilt with:
+- Revisions 0003–0006 add prescription groups, injection roles, printing and patient age.
+- 0007_return_review adds rejection reasons, pending medication returns and missing drug initials. Review posts stock only on approval. Legacy returns already posted on application must not post twice.
+
+A paid order with expired reservations cannot be dispensed. Reallocate through POST /api/v1/prescriptions/{prescription_id}/reallocate, then recheck the new batches before dispensing. Failure must roll back all reservation changes.
+
+New and existing development databases should be upgraded with:
 
 ```cmd
 alembic upgrade head
 ```
 
-`alembic upgrade head` applies both revisions in order. After the first production release, do not rewrite or delete an applied revision. Start a new Alembic revision for each deployed schema change. `0002` is intentionally not folded back into `0001` because an already-upgraded development database must remain upgradeable.
+`alembic upgrade head` applies outstanding revisions in order. After the first production release, do not rewrite or delete an applied revision. Start a new Alembic revision for each deployed schema change. `0002` is intentionally not folded back into `0001` because an already-upgraded development database must remain upgradeable.
 
 ## Operational Log API
 

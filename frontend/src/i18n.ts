@@ -1,4 +1,5 @@
 import i18n from 'i18next';
+import { stockMessages } from './stockMessages';
 import { initReactI18next } from 'react-i18next';
 
 const resources = {
@@ -426,7 +427,11 @@ const resources = {
         backgroundRotationDescription: '在已选中的图库图片之间自动切换',
         backgroundRotationInterval: '轮换间隔',
         backgroundRotationIntervalDescription: '设置自动轮换的时间间隔',
-        backgroundRotationSelectionHint: '勾选多张图片即可参与轮换；应用背景图片仅支持单选',
+        backgroundInUse: '使用中',
+        saveRotation: '保存轮换设置',
+        stopRotation: '停用并保留当前图片',
+        confirmBackgroundDelete: '从共享图库永久删除选中的 {{count}} 张图片？',
+        backgroundRotationSelectionHint: '单选可应用固定背景；多选后开启轮换，设置间隔并保存。',
         enabled: '启用',
         disabled: '停用',
         minutes: '{{count}} 分钟',
@@ -615,7 +620,7 @@ i18n.addResourceBundle('en-US', 'translation', {
     backgroundUploaded: 'Background image uploaded',
     backgroundUploadFailed: 'Background image upload failed',
     backgroundGallery: 'Background gallery',
-    applyBackground: 'Apply selected images',
+    applyBackground: 'Apply selected image',
     deleteSelectedBackgrounds: 'Delete selected images',
     backgroundDeleted: 'Background images deleted',
     backgroundDeleteFailed: 'Background image deletion failed',
@@ -624,7 +629,11 @@ i18n.addResourceBundle('en-US', 'translation', {
     backgroundRotationDescription: 'Automatically rotate through selected gallery images',
     backgroundRotationInterval: 'Rotation interval',
     backgroundRotationIntervalDescription: 'Set the automatic image rotation interval',
-    backgroundRotationSelectionHint: 'Select multiple images to include them in rotation; applying a background supports one image only',
+    backgroundInUse: 'In use',
+    saveRotation: 'Save rotation',
+    stopRotation: 'Stop and keep current image',
+    confirmBackgroundDelete: 'Permanently delete the selected images ({{count}}) from the shared gallery?',
+    backgroundRotationSelectionHint: 'Select one image for a fixed background, or select several, turn on rotation, set the interval and save.',
     enabled: 'Enabled',
     disabled: 'Disabled',
     minutes: '{{count}} minutes',
@@ -929,7 +938,12 @@ i18n.addResourceBundle('ja-JP', 'translation', {
     backgroundUploaded: '背景画像をアップロードしました', backgroundUploadFailed: '背景画像のアップロードに失敗しました', backgroundGallery: '背景ギャラリー', applyBackground: '選択画像を適用',
     deleteSelectedBackgrounds: '選択画像を削除', backgroundDeleted: '背景画像を削除しました', backgroundDeleteFailed: '背景画像の削除に失敗しました', backgroundApplied: '背景を適用しました',
     backgroundRotation: '画像ローテーション', backgroundRotationDescription: '選択した画像を自動で切り替え', backgroundRotationInterval: '切り替え間隔', backgroundRotationIntervalDescription: '画像の自動切り替え間隔',
-    backgroundRotationSelectionHint: '複数選択するとローテーションに含まれます。適用は1枚選択時のみ可能', enabled: '有効', disabled: '無効', minutes: '{{count}}分',
+    backgroundInUse: '使用中',
+    saveRotation: 'ローテーション設定を保存',
+    stopRotation: '停止して現在の画像を使用',
+    confirmBackgroundDelete: '共有ギャラリーから選択した画像 {{count}} 枚を完全に削除しますか？',
+    backgroundRotationSelectionHint: '背景を固定するには1枚選択してください。複数選択した場合はローテーションを有効にし、間隔を設定して保存してください。',
+    enabled: '有効', disabled: '無効', minutes: '{{count}}分',
   },
 }, true, true);
 
@@ -1149,5 +1163,9 @@ i18n.addResourceBundle('en-US', 'translation', {
 i18n.addResourceBundle('ja-JP', 'translation', {
   print: { paperA4: 'A4 縦', paperA4Landscape: 'A4 横', paperA5: 'A5 縦（処方箋）', paperA5Landscape: 'A5 横', paperReceipt58: 'サーマル 58mm', paperReceipt80: 'サーマル 80mm' },
 }, true, true);
+
+for (const [locale, stock] of Object.entries(stockMessages)) {
+  i18n.addResourceBundle(locale, 'translation', { stock }, true, true);
+}
 
 export default i18n;

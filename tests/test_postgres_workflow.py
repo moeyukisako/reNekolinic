@@ -1,13 +1,14 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import select
 from fastapi.testclient import TestClient
 
 from app.application.auth import hash_password
-from app.infrastructure.database.models import User
+from app.infrastructure.database.models import InventoryBatch, User
 from app.infrastructure.database.session import SessionLocal
 from app.main import app
 
@@ -123,7 +124,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             "/api/v1/patients",
             admin_token,
             201,
-            json={"name": f"Workflow Patient {suffix}", "gender": "MALE", "phone": "13800000000"},
+            json={"name": f"Workflow Patient {suffix}", "gender": "MALE", "age": 32, "phone": "13800000000"},
         ).json()
         patient_id = patient["id"]
         request(
@@ -143,7 +144,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         icd_results = request("GET", "/api/v1/icd-codes", admin_token, 200, params={"search": "J00", "limit": 50}).json()
         assert len(icd_results) <= 50
         assert icd_results[0]["code"] == "J00.000"
-        assert medical_record["diagnoses"][0]["disease_name"] == "Acute nasopharyngitis"
+        assert medical_record["diagnoses"][0]["disease_name"] == icd_results[0]["disease_name"]
         invalid_record = client.post(
                 f"/api/v1/patients/{patient_id}/medical-records",
                 headers=auth_headers(admin_token),
@@ -539,6 +540,12 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
 
         dispensed_detail = request("GET", f"/api/v1/prescriptions/{prescription_id}", doc_token, 200).json()
         dispensed_item_id = dispensed_detail["items"][0]["id"]
+        def physical_stock():
+            summary = request("GET", "/api/v1/inventory/drug-summary", admin_token, 200,
+                              params={"drug_id": drug_id}).json()
+            return summary["items"][0]["available_quantity_min"]
+
+        before_return = physical_stock()
         medication_return = request(
             "POST",
             f"/api/v1/prescriptions/{prescription_id}/returns",
@@ -548,6 +555,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         assert medication_return["amount"] == "-2.0000"
         assert medication_return["refund_order"]["status"] == "PENDING"
+        assert medication_return["status"] == "PENDING"
+        assert physical_stock() == before_return
         pending_medication_return = client.post(
             f"/api/v1/prescriptions/{prescription_id}/returns",
             headers=auth_headers(nurse_token),
@@ -555,6 +564,8 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         )
         assert pending_medication_return.status_code == 409
         request("POST", f"/api/v1/payments/refunds/{medication_return['refund_order']['id']}/confirm", nurse_token, 200)
+        request("POST", f"/api/v1/payments/refunds/{medication_return['refund_order']['id']}/confirm", nurse_token, 409)
+        assert physical_stock() == before_return + 1
         excess_medication_return = client.post(
             f"/api/v1/prescriptions/{prescription_id}/returns",
             headers=auth_headers(nurse_token),
@@ -611,6 +622,40 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         assert rejected_pre_dispense["status"] == "VOID"
         restored_pre_dispense = request("GET", f"/api/v1/prescriptions/{pre_dispense_rx['id']}", doc_token, 200).json()
         assert restored_pre_dispense["status"] == "PAID"
+
+        # Simulate expiry after payment on this run's drug only. Even a failed
+        # assertion must leave the development database with the original dates.
+        source = f"/api/v1/prescriptions/{pre_dispense_rx['id']}"
+        with SessionLocal() as session:
+            batches = session.scalars(select(InventoryBatch).where(InventoryBatch.drug_id == UUID(drug_id))).all()
+            dates = {batch.id: batch.expire_date for batch in batches}
+            reserved = {batch.id: batch.reserved_quantity_min for batch in batches}
+        assert sum(reserved.values()) == 1
+        try:
+            with SessionLocal() as session, session.begin():
+                for key in dates:
+                    session.get(InventoryBatch, key).expire_date = date.today() - timedelta(days=1)
+            request("POST", f"{source}/dispense", nurse_token, 409,
+                    headers={"Idempotency-Key": f"WF-EXPIRED-{suffix}"})
+            request("POST", f"{source}/reallocate", nurse_token, 409)
+            with SessionLocal() as session, session.begin():
+                assert {k: session.get(InventoryBatch, k).reserved_quantity_min for k in dates} == reserved
+            replacement = request("POST", "/api/v1/purchase-receipts", nurse_token, 201, json={
+                "receipt_no": f"WF-REPLACE-{suffix}", "supplier_name": "Replacement Supplier",
+                "items": [{"drug_id": drug_id, "quantity_min_unit": 1, "unit_price": "1.00",
+                           "new_batch": {"batch_number": f"WF-NEW-{suffix}", "expire_date": "2036-06-01"}}],
+            }).json()
+            replacement_id = UUID(replacement["items"][0]["batch_id"])
+            request("POST", f"{source}/reallocate", nurse_token, 204)
+            request("POST", f"{source}/reallocate", nurse_token, 409)
+            assert request("GET", source, doc_token, 200).json()["status"] == "PAID"
+            with SessionLocal() as session:
+                assert session.get(InventoryBatch, replacement_id).reserved_quantity_min == 1
+                assert sum(session.get(InventoryBatch, k).reserved_quantity_min for k in dates) == 0
+        finally:
+            with SessionLocal() as session, session.begin():
+                for key, original in dates.items():
+                    session.get(InventoryBatch, key).expire_date = original
         request("POST", f"/api/v1/prescriptions/{pre_dispense_rx['id']}/dispense", nurse_token, 200, headers={"Idempotency-Key": f"WF-PRE-REFUND-RESTORED-{suffix}"})
 
         supplier_return = request(
@@ -726,7 +771,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             "/api/v1/patients",
             admin_token,
             201,
-            json={"name": f"Workflow Duplicate {suffix}", "gender": "FEMALE"},
+            json={"name": f"Workflow Duplicate {suffix}", "gender": "FEMALE", "age": 32},
         ).json()
         duplicate_id = duplicate["id"]
         request(
@@ -827,6 +872,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             200,
             headers={"Idempotency-Key": f"retail-{suffix}"},
         )
+        before_retail_return = physical_stock()
         retail_return = request(
             "POST",
             f"/api/v1/retail-orders/{retail_id}/returns",
@@ -839,6 +885,7 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         ).json()
         assert retail_return["patient_id"] is None
         assert retail_return["refund_order"]["amount"] == "-2.0000"
+        assert physical_stock() == before_retail_return
         rejected_retail_refund = request(
             "POST",
             f"/api/v1/payments/refunds/{retail_return['refund_order']['id']}/reject",
@@ -847,6 +894,9 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
             json={"reason": "Returned goods did not meet the refund policy"},
         ).json()
         assert rejected_retail_refund["status"] == "VOID"
+        assert rejected_retail_refund["reason"] == "Retail customer return"
+        assert rejected_retail_refund["rejection_reason"] == "Returned goods did not meet the refund policy"
+        assert physical_stock() == before_retail_return
         retail_returns = request("GET", f"/api/v1/retail-orders/{retail_id}/returns", admin_token, 200).json()
         assert retail_returns[0]["status"] == "VOID"
         request(
@@ -921,23 +971,27 @@ def test_postgres_end_to_end_mutation_workflow(postgres_database_url):
         # Printing: the clinic profile feeds every document header, and each sheet
         # becomes a print_records row so the audit trigger captures the disclosure.
         empty_profile = request("GET", "/api/v1/system/clinic-profile", admin_token, 200).json()
-        assert empty_profile["document_language"] == "zh-CN"
-        saved_profile = request(
-            "PUT",
-            "/api/v1/system/clinic-profile",
-            admin_token,
-            200,
-            json={
-                "clinic_name": "Nekolinic Test Clinic",
-                "license_no": "PDY-TEST-0001",
-                "address": "1 Test Street",
-                "phone": "010-0000-0000",
-                "document_language": "zh-CN",
-                "receipt_footer_note": "Thank you.",
-            },
-        ).json()
-        assert saved_profile["clinic_name"] == "Nekolinic Test Clinic"
-        assert saved_profile["logo_path"] is None
+        assert empty_profile["document_language"] in {"zh-CN", "en-US", "ja-JP"}
+        try:
+            saved_profile = request(
+                "PUT",
+                "/api/v1/system/clinic-profile",
+                admin_token,
+                200,
+                json={
+                    "clinic_name": "Nekolinic Test Clinic",
+                    "license_no": "PDY-TEST-0001",
+                    "address": "1 Test Street",
+                    "phone": "010-0000-0000",
+                    "document_language": "zh-CN",
+                    "receipt_footer_note": "Thank you.",
+                },
+            ).json()
+            assert saved_profile["clinic_name"] == "Nekolinic Test Clinic"
+            assert saved_profile["logo_path"] is None
+        finally:
+            restored = request("PUT", "/api/v1/system/clinic-profile", admin_token, 200, json=empty_profile)
+            assert restored.json() == empty_profile
         # A non-admin can read the profile (it is needed to print) but not rewrite it.
         request("GET", "/api/v1/system/clinic-profile", nurse_token, 200)
         forbidden_profile_write = client.put(

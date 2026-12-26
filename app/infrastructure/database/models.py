@@ -340,7 +340,7 @@ class PatientReturn(MutableRecordMixin, Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'COMPLETED'"))
     __table_args__ = (
         CheckConstraint("amount <= 0", name="patient_return_amount_nonpositive"),
-        CheckConstraint("status IN ('COMPLETED', 'VOID')", name="patient_return_status_valid"),
+        CheckConstraint("status IN ('PENDING', 'COMPLETED', 'VOID')", name="patient_return_status_valid"),
     )
 
 
@@ -370,6 +370,7 @@ class PaymentRefundOrder(MutableRecordMixin, Base):
     refund_type: Mapped[str] = mapped_column(String(20), nullable=False)
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
     channel: Mapped[str] = mapped_column(String(30), nullable=False)
+    rejection_reason: Mapped[str | None] = mapped_column(String(500))
     platform_refund_no: Mapped[str | None] = mapped_column(String(100))
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'PENDING'"))
     operator_id: Mapped[UUID] = mapped_column(SqlUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)

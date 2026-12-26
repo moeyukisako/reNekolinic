@@ -1,5 +1,5 @@
+import { allPages } from '../../api/pages';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api';
 
 /** `age` is maintained by the API — derived from `birth_date` on every write when
  *  one is on file — so it is always present and never stale. */
@@ -15,5 +15,5 @@ export type Patient = {
   created_at?: string;
 };
 export function usePatients(search: string) {
-  return useQuery({ queryKey: ['patients', search], queryFn: async () => (await api.get('/patients', { params: { search: search || undefined, page_size: 50 } })).data });
+  return useQuery({ queryKey: ['patients', search], queryFn: ({ signal }) => allPages<Patient>('/patients', { search: search || undefined }, signal) });
 }

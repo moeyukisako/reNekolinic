@@ -6,7 +6,6 @@ import {
   Checkbox,
   Dropdown,
   Form,
-  Image,
   Input,
   Modal,
   Select,
@@ -16,7 +15,6 @@ import {
   Tag,
   Tooltip,
   Typography,
-  Upload,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import {
@@ -27,9 +25,6 @@ import {
   ShieldCheck,
   ChevronDown,
   Download,
-  Images,
-  RotateCw,
-  Upload as UploadIcon,
   UserPlus,
   UserRound,
   Users,
@@ -45,6 +40,7 @@ import { useSingleFlightMutation as useMutation } from '../../shared/hooks/useSi
 import { EmptyText } from '../../shared/components/EmptyText';
 import { useAuth, usePreferences } from '../../stores';
 import type { User } from '../../stores';
+import { BackgroundGallery } from './BackgroundGallery';
 
 type PermissionCatalog = {
   permissions: string[];
@@ -63,8 +59,6 @@ type CreateUserValues = {
 type SettingsSection = 'appearance' | 'account' | 'users' | 'print' | 'security' | 'logs' | 'about';
 type LogFile = { name: string; date: string; size_bytes: number; modified_at: number };
 
-type BackgroundItem = { name: string; url: string };
-
 export function SettingsPage() {
   const { t } = useTranslation();
   const user = useAuth((state) => state.user);
@@ -77,28 +71,18 @@ export function SettingsPage() {
     theme,
     language,
     pageSize,
-    backgroundImage,
     backgroundBlur,
     backgroundOverlayStrength,
-    backgroundRotationImages,
-    backgroundRotationEnabled,
-    backgroundRotationInterval,
     setTheme,
     setLanguage,
     setPageSize,
-    setBackgroundImage,
     setBackgroundBlur,
     setBackgroundOverlayStrength,
-    setBackgroundRotationImages,
-    setBackgroundRotationEnabled,
-    setBackgroundRotationInterval,
   } = usePreferences();
   const canManageUsers = user?.role === 'admin';
   const [activeSection, setActiveSection] = useState<SettingsSection>('appearance');
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const [selectedGallery, setSelectedGallery] = useState<string[]>(backgroundRotationImages);
   const [permissionTarget, setPermissionTarget] = useState<User | null>(null);
   const [passwordForm] = Form.useForm<{
     current_password: string;
@@ -121,10 +105,6 @@ export function SettingsPage() {
     queryKey: ['permission-options'],
     queryFn: async () => (await api.get('/users/permission-options')).data,
     enabled: canManageUsers,
-  });
-  const backgrounds = useQuery<{ items: BackgroundItem[] }>({
-    queryKey: ['background-gallery'],
-    queryFn: async () => (await api.get('/backgrounds')).data,
   });
   const serviceHealth = useQuery<{ status: string; database: string; version: string }>({
     queryKey: ['service-health'],
@@ -239,32 +219,6 @@ export function SettingsPage() {
     },
     onError: () => message.error(t('settings.permissionsFailed')),
   });
-  const uploadBackground = useMutation({
-    mutationFn: async (file: File) => {
-      const body = new FormData();
-      body.append('file', file);
-      return (await api.post<BackgroundItem>('/backgrounds', body)).data;
-    },
-    onSuccess: (item) => {
-      void queryClient.invalidateQueries({ queryKey: ['background-gallery'] });
-      setBackgroundImage(item.url);
-      message.success(t('settings.backgroundUploaded'));
-    },
-    onError: () => message.error(t('settings.backgroundUploadFailed')),
-  });
-  const deleteBackgrounds = useMutation({
-    mutationFn: async (urls: string[]) => Promise.all(urls.map((url) => api.delete(`/backgrounds/${encodeURIComponent(url.split('/').pop() || url)}`))),
-    onSuccess: (_result, urls) => {
-      void queryClient.invalidateQueries({ queryKey: ['background-gallery'] });
-      const deleted = new Set(urls);
-      const remaining = backgroundRotationImages.filter((url) => !deleted.has(url));
-      setBackgroundRotationImages(remaining);
-      if (backgroundImage && deleted.has(backgroundImage)) setBackgroundImage(remaining[0] || '');
-      setSelectedGallery([]);
-      message.success(t('settings.backgroundDeleted'));
-    },
-    onError: () => message.error(t('settings.backgroundDeleteFailed')),
-  });
   const updateClinicProfile = useMutation({
     // PUT replaces the whole profile, but the form has no logo field. Carrying the
     // loaded logo_path through keeps a save from clearing an uploaded logo.
@@ -281,17 +235,6 @@ export function SettingsPage() {
 
   const updatePreference = (values: Record<string, string | number>) => {
     savePreferences.mutate(values);
-  };
-  const openGallery = () => {
-    setSelectedGallery(backgroundRotationImages);
-    setGalleryOpen(true);
-  };
-  const applyGallerySelection = () => {
-    if (selectedGallery.length !== 1) return;
-    setBackgroundRotationImages(selectedGallery);
-    setBackgroundImage(selectedGallery[0]);
-    setGalleryOpen(false);
-    message.success(t('settings.backgroundApplied'));
   };
   const permissionLabel = (permission: string) => t(
     `settings.permissionLabels.${permission.replace(':', '_')}`,
@@ -500,27 +443,7 @@ export function SettingsPage() {
                   <strong>{t('settings.backgroundImage')}</strong>
                   <Typography.Text type="secondary">{t('settings.backgroundImageDescription')}</Typography.Text>
                 </div>
-                <div className="background-image-controls">
-                  <Upload
-                    disabled={!canManageUsers}
-                    accept="image/*"
-                    showUploadList={false}
-                    beforeUpload={(file) => {
-                      uploadBackground.mutate(file);
-                      return false;
-                    }}
-                  >
-                    <Button icon={<UploadIcon size={15} />} loading={uploadBackground.isPending}>
-                      {t('settings.uploadBackground')}
-                    </Button>
-                  </Upload>
-                  <Button icon={<Images size={15} />} onClick={openGallery}>
-                    {t('settings.openBackgroundGallery')}
-                  </Button>
-                  <Typography.Text className="background-current-image" type="secondary">
-                    {backgroundImage ? t('settings.backgroundImageSelected') : t('settings.backgroundImageNone')}
-                  </Typography.Text>
-                </div>
+                <BackgroundGallery canManage={canManageUsers} />
               </div>
               <div className="settings-row settings-row-wide-control">
                 <div>
@@ -702,71 +625,6 @@ export function SettingsPage() {
           ) : null}
         </main>
       </div>
-
-      <Modal
-        className="background-gallery-modal"
-        title={t('settings.backgroundGallery')}
-        open={galleryOpen}
-        width={860}
-        onCancel={() => setGalleryOpen(false)}
-        onOk={applyGallerySelection}
-        okText={t('settings.applyBackground')}
-        okButtonProps={{ disabled: selectedGallery.length !== 1 }}
-        footer={(_, { OkBtn, CancelBtn }) => (
-          <div className="background-gallery-footer">
-            <Button
-              danger
-              disabled={!canManageUsers || selectedGallery.length === 0 || deleteBackgrounds.isPending}
-              onClick={() => deleteBackgrounds.mutate(selectedGallery)}
-            >
-              {t('settings.deleteSelectedBackgrounds')}
-            </Button>
-            <div className="background-gallery-footer-options">
-              <span>{t('settings.backgroundRotation')}</span>
-              <Switch
-                checked={backgroundRotationEnabled}
-                checkedChildren={t('settings.enabled')}
-                unCheckedChildren={t('settings.disabled')}
-                onChange={setBackgroundRotationEnabled}
-              />
-              <Select
-                size="small"
-                aria-label={t('settings.backgroundRotationInterval')}
-                value={backgroundRotationInterval}
-                options={[1, 5, 10, 30, 60].map((value) => ({ value, label: t('settings.minutes', { count: value }) }))}
-                onChange={setBackgroundRotationInterval}
-              />
-            </div>
-            <span />
-            <CancelBtn />
-            <OkBtn />
-          </div>
-        )}
-      >
-        <div className="background-gallery-grid">
-          {(backgrounds.data?.items || []).map((item) => (
-            <label className={`background-gallery-item ${selectedGallery.includes(item.url) ? 'selected' : ''}`} key={item.url}>
-              <Checkbox
-                checked={selectedGallery.includes(item.url)}
-                onChange={(event) => {
-                  const next = event.target.checked
-                    ? [...selectedGallery, item.url]
-                    : selectedGallery.filter((url) => url !== item.url);
-                  setSelectedGallery(next);
-                  setBackgroundRotationImages(next);
-                }}
-              />
-              <Image preview src={item.url} alt={item.name} />
-              <span>{item.name}</span>
-            </label>
-          ))}
-        </div>
-        {(backgrounds.data?.items || []).length === 0 ? <EmptyText /> : null}
-        <div className="background-gallery-rotation">
-          <RotateCw size={16} />
-          <Typography.Text type="secondary">{t('settings.backgroundRotationSelectionHint')}</Typography.Text>
-        </div>
-      </Modal>
 
       <Modal
         title={t('settings.password')}

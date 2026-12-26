@@ -15,6 +15,7 @@ export const endpoints = {
     overview: '/inventory/overview',
     adjustments: '/inventory/adjustments',
   },
+  backgrounds: '/backgrounds',
   payments: '/payments',
   purchases: '/purchase-receipts',
   prescriptions: '/prescriptions',

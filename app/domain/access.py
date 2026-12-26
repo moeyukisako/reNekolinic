@@ -10,7 +10,7 @@ class Role(StrEnum):
 # Permission points are the stable authorization contract used by API dependencies.
 PERM_PRESCRIPTION_CREATE = "prescription:create"  # Create prescription
 PERM_PRESCRIPTION_CANCEL = "prescription:cancel"  # Cancel prescription
-PERM_DRUG_DISPENSE = "drug:dispense"  # Dispense drugs
+PERM_DRUG_DISPENSE = "drug:dispense"  # Dispense paid orders and reallocate expired reservations.
 PERM_PAYMENT_READ = "payment:read"  # Read payment details
 PERM_PAYMENT_CREATE = "payment:create"  # Create/confirm payments and confirm/reject refunds
 PERM_PURCHASE_READ = "purchase:read"  # Read purchase details
@@ -138,7 +138,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
 PERMISSION_DESCRIPTIONS: dict[str, str] = {
     PERM_PRESCRIPTION_CREATE: "Create and edit prescriptions.",
     PERM_PRESCRIPTION_CANCEL: "Cancel draft and confirmed prescriptions.",
-    PERM_DRUG_DISPENSE: "Dispense paid prescriptions.",
+    PERM_DRUG_DISPENSE: "Dispense paid orders or replace expired batch reservations.",
     PERM_PAYMENT_READ: "Read prescription payment details.",
     PERM_PAYMENT_CREATE: "Create and confirm payments, and confirm or reject pending refunds.",
     PERM_PURCHASE_READ: "Read purchase receipt details.",

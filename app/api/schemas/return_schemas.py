@@ -60,6 +60,7 @@ class PaymentRefundOrderResponse(BaseModel):
     operator_id: UUID
     operator_name: str | None = None
     reason: str
+    rejection_reason: str | None = None
     created_at: datetime
 
 

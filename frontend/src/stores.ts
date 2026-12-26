@@ -1,3 +1,5 @@
+import { clearRecordDrafts } from './features/patients/recordDrafts';
+import { requestId } from './shared/requestId';
 import { create } from 'zustand';
 import i18n from './i18n';
 
@@ -26,10 +28,11 @@ export const useAuth = create<AuthState>((set) => ({
   setSession: (accessToken, refreshToken, user) => {
     sessionStorage.setItem('access_token', accessToken);
     sessionStorage.setItem('refresh_token', refreshToken);
-    set({ accessToken, refreshToken, user: user ?? null });
+    set(state => ({ accessToken, refreshToken, user: user ?? state.user }));
   },
   setUser: (user) => set({ user }),
   clear: () => {
+    clearRecordDrafts();
     sessionStorage.clear();
     set({ accessToken: null, refreshToken: null, user: null });
   },
@@ -44,45 +47,53 @@ type Preferences = {
   backgroundBlur: number;
   backgroundOverlayStrength: number;
   backgroundRotationImages: string[];
-  backgroundRotationEnabled: boolean;
   backgroundRotationInterval: number;
   toggleTheme: () => void;
   setTheme: (theme: Preferences['theme']) => void;
   setLanguage: (language: Preferences['language']) => void;
   setPageSize: (pageSize: number) => void;
-  setBackgroundImage: (image: string) => void;
+  applyBackgrounds: (images: string[], interval?: number) => void;
+  advanceBackground: () => void;
   setBackgroundBrightness: (brightness: number) => void;
   setBackgroundBlur: (blur: number) => void;
   setBackgroundOverlayStrength: (strength: number) => void;
-  setBackgroundRotationImages: (images: string[]) => void;
-  setBackgroundRotationEnabled: (enabled: boolean) => void;
-  setBackgroundRotationInterval: (interval: number) => void;
   setStorageScope: (userId?: string) => void;
 };
 
 let preferenceScope = 'anonymous';
 const preferenceKey = (key: string) => `nekolinic:${preferenceScope}:${key}`;
 
-function readBackgroundRotationImages(): string[] {
-  try {
-    const value = JSON.parse(localStorage.getItem(preferenceKey('background_rotation_images')) || '[]');
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [];
+export const rotationMinutes = [1, 5, 10, 30, 60];
+
+function readBackgrounds() {
+  const image = localStorage.getItem(preferenceKey('background_image')) ?? '/backgrounds/default.png';
+  const interval = Number(localStorage.getItem(preferenceKey('background_rotation_interval')));
+  let images = image ? [image] : [];
+  // Older clients stored checkbox selections independently of the applied image.
+  if (localStorage.getItem(preferenceKey('background_rotation_enabled')) === 'true') {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(preferenceKey('background_rotation_images')) || '[]');
+      if (Array.isArray(stored)) {
+        const valid = [...new Set(stored.filter((url): url is string => typeof url === 'string' && !!url.trim()))];
+        if (valid.length) images = valid;
+      }
+    } catch { /* Keep the fixed background if the saved list is invalid. */ }
   }
+  return {
+    backgroundImage: images.includes(image) ? image : images[0] ?? '',
+    backgroundRotationImages: images,
+    backgroundRotationInterval: rotationMinutes.includes(interval) ? interval : 30,
+  };
 }
 
 export const usePreferences = create<Preferences>((set) => ({
   theme: (localStorage.getItem(preferenceKey('theme')) as 'light' | 'dark') || 'light',
   language: (localStorage.getItem(preferenceKey('language')) as 'zh-CN' | 'en-US' | 'ja-JP') || 'zh-CN',
   pageSize: Number(localStorage.getItem(preferenceKey('page_size')) || 20),
-  backgroundImage: localStorage.getItem(preferenceKey('background_image')) || '/backgrounds/default.png',
+  ...readBackgrounds(),
   backgroundBrightness: Number(localStorage.getItem(preferenceKey('background_brightness')) || 100),
   backgroundBlur: Number(localStorage.getItem(preferenceKey('background_blur')) ?? import.meta.env.VITE_APP_BACKGROUND_BLUR ?? 0),
   backgroundOverlayStrength: Number(localStorage.getItem(preferenceKey('background_overlay_strength')) || 18),
-  backgroundRotationImages: readBackgroundRotationImages(),
-  backgroundRotationEnabled: localStorage.getItem(preferenceKey('background_rotation_enabled')) === 'true',
-  backgroundRotationInterval: Number(localStorage.getItem(preferenceKey('background_rotation_interval')) || 30),
   toggleTheme: () => set((state) => {
     const theme = state.theme === 'light' ? 'dark' : 'light';
     localStorage.setItem(preferenceKey('theme'), theme);
@@ -91,26 +102,33 @@ export const usePreferences = create<Preferences>((set) => ({
   setTheme: (theme) => { localStorage.setItem(preferenceKey('theme'), theme); set({ theme }); },
   setLanguage: (language) => { localStorage.setItem(preferenceKey('language'), language); void i18n.changeLanguage(language); set({ language }); },
   setPageSize: (pageSize) => { localStorage.setItem(preferenceKey('page_size'), String(pageSize)); set({ pageSize }); },
-  setBackgroundImage: (backgroundImage) => { localStorage.setItem(preferenceKey('background_image'), backgroundImage); set({ backgroundImage }); },
+  applyBackgrounds: (images, interval) => set((state) => {
+    const selection = [...new Set(images.filter(Boolean))];
+    const image = selection.includes(state.backgroundImage) ? state.backgroundImage : selection[0] ?? '';
+    const minutes = interval ?? state.backgroundRotationInterval;
+    localStorage.setItem(preferenceKey('background_image'), image);
+    localStorage.setItem(preferenceKey('background_rotation_images'), JSON.stringify(selection));
+    localStorage.setItem(preferenceKey('background_rotation_enabled'), String(selection.length > 1));
+    localStorage.setItem(preferenceKey('background_rotation_interval'), String(minutes));
+    return { backgroundImage: image, backgroundRotationImages: selection, backgroundRotationInterval: minutes };
+  }),
+  advanceBackground: () => set(({ backgroundImage, backgroundRotationImages: images }) => {
+    if (images.length < 2) return {};
+    return { backgroundImage: images[(images.indexOf(backgroundImage) + 1) % images.length] };
+  }),
   setBackgroundBrightness: (backgroundBrightness) => { localStorage.setItem(preferenceKey('background_brightness'), String(backgroundBrightness)); set({ backgroundBrightness }); },
   setBackgroundBlur: (backgroundBlur) => { localStorage.setItem(preferenceKey('background_blur'), String(backgroundBlur)); set({ backgroundBlur }); },
   setBackgroundOverlayStrength: (backgroundOverlayStrength) => { localStorage.setItem(preferenceKey('background_overlay_strength'), String(backgroundOverlayStrength)); set({ backgroundOverlayStrength }); },
-  setBackgroundRotationImages: (backgroundRotationImages) => { localStorage.setItem(preferenceKey('background_rotation_images'), JSON.stringify(backgroundRotationImages)); set({ backgroundRotationImages }); },
-  setBackgroundRotationEnabled: (backgroundRotationEnabled) => { localStorage.setItem(preferenceKey('background_rotation_enabled'), String(backgroundRotationEnabled)); set({ backgroundRotationEnabled }); },
-  setBackgroundRotationInterval: (backgroundRotationInterval) => { localStorage.setItem(preferenceKey('background_rotation_interval'), String(backgroundRotationInterval)); set({ backgroundRotationInterval }); },
   setStorageScope: (userId) => {
     preferenceScope = userId || 'anonymous';
     set({
       theme: (localStorage.getItem(preferenceKey('theme')) as 'light' | 'dark') || 'light',
       language: (localStorage.getItem(preferenceKey('language')) as 'zh-CN' | 'en-US' | 'ja-JP') || 'zh-CN',
       pageSize: Number(localStorage.getItem(preferenceKey('page_size')) || 20),
-      backgroundImage: localStorage.getItem(preferenceKey('background_image')) || '/backgrounds/default.png',
+      ...readBackgrounds(),
       backgroundBrightness: Number(localStorage.getItem(preferenceKey('background_brightness')) || 100),
       backgroundBlur: Number(localStorage.getItem(preferenceKey('background_blur')) || 0),
       backgroundOverlayStrength: Number(localStorage.getItem(preferenceKey('background_overlay_strength')) || 18),
-      backgroundRotationImages: readBackgroundRotationImages(),
-      backgroundRotationEnabled: localStorage.getItem(preferenceKey('background_rotation_enabled')) === 'true',
-      backgroundRotationInterval: Number(localStorage.getItem(preferenceKey('background_rotation_interval')) || 30),
     });
   },
 }));
@@ -120,7 +138,7 @@ type NotificationState = { items: AppNotification[]; push: (notification: Omit<A
 
 export const useNotifications = create<NotificationState>((set) => ({
   items: [],
-  push: (notification) => set((state) => ({ items: [{ ...notification, id: crypto.randomUUID(), createdAt: new Date().toISOString() }, ...state.items].slice(0, 50) })),
+  push: (notification) => set((state) => ({ items: [{ ...notification, id: requestId(), createdAt: new Date().toISOString() }, ...state.items].slice(0, 50) })),
   remove: (id) => set((state) => ({ items: state.items.filter((item) => item.id !== id) })),
   clear: () => set({ items: [] }),
 }));

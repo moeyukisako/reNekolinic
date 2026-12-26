@@ -107,9 +107,10 @@ export function PatientRefundModal({ open, prescriptionId, items, preDispense, o
       onCancel={onClose}
       onOk={() => form.submit()}
       okText={preDispense ? t('prescriptions.refundSubmit') : t('prescriptions.returnSubmit')}
-      okButtonProps={{ disabled: refund.isPending }}
+      okButtonProps={{ disabled: refund.isPending || (!preDispense && (!previousReturns.isSuccess || previousReturns.isFetching)) }}
     >
       <Form form={form} layout="vertical" onFinish={(values) => refund.mutate(values)}>
+        {!preDispense && <Typography.Paragraph type="warning">{t(previousReturns.isError ? 'common.loadFailed' : 'stock.pending')}</Typography.Paragraph>}
         {preDispense ? (
           <>
             <Typography.Paragraph type="warning">{t('prescriptions.refundBeforeDispenseWarning')}</Typography.Paragraph>

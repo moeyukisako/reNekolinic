@@ -65,6 +65,8 @@ class InventoryDrugSummary(BaseModel):
     available_quantity_min: int
     reserved_quantity_min: int
     batch_count: int
+    next_expiry: date | None = None
+    expired_batches: int = 0
 
 
 class InventoryAlertSummary(BaseModel):

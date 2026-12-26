@@ -119,7 +119,7 @@ Open `http://127.0.0.1:5173`; do not open `frontend/index.html` directly with `f
 - Prescription, retail-order, payment, purchase, and pharmacy views use shared list-toolbar patterns and independent scroll regions. Detail panes remain unrendered until a list item is selected.
 - Prescription and retail workflows share payment, FEFO dispensing, refund, audit, and workflow services. Retail orders use `RET-` identifiers and reject RX-controlled drugs at both API and UI boundaries.
 - Settings system logs are a dated file list with download actions, not a row-level log viewer. The API contracts are `GET /api/v1/system/logs/files` and `GET /api/v1/system/logs/files/{filename}`.
-- The migration directory currently contains `0001_initial_baseline.py` and `0002_retail_returns.py`; a fresh database uses `alembic upgrade head`. Do not describe the development schema as a single-file migration.
+- Run `python -m alembic upgrade head` for the current development schema (0007_return_review).
 
 
 目前项目已经具备继续开发前端的基础：后端领域模型、RBAC、处方库存预占、支付确认、发药扣库、审计日志、软删除、前端路由和主题体系都已经形成；前端 TypeScript 和 Vite 构建通过，后端包含契约测试和 PostgreSQL 工作流测试。
@@ -747,6 +747,11 @@ frontend/public/backgrounds
 ```text
 0001_initial_baseline.py
 0002_retail_returns.py
+0003_prescription_groups.py
+0004_drug_injection_role.py
+0005_printing.py
+0006_patient_age.py
+0007_return_review.py
 ```
 
 `0001` 创建完整开发 schema；`0002` 仅为已经存在的开发数据库放宽 `patient_returns.patient_id`，以支持没有患者绑定的零售退货。新数据库和重置后的开发数据库统一执行 `alembic upgrade head`。正式发布后，每一次 schema 变化都必须保留新的增量迁移，不能重写或删除已经应用的 revision。
@@ -869,6 +874,8 @@ frontend/public/backgrounds
 - 处方和零售单共用 FEFO、付款确认、发药、退款和 workflow 基础服务。患者退药按剩余可退数量校验，并要求逐项选择 `RESTOCK` 或 `DISPOSE`；供应商退货同样不能超过剩余数量。
 - 审计业务操作使用 `workflow_events` Header 与 `audit_logs` Detail，审计页仅管理员可访问并支持 CSV 导出。系统运行日志是 `logs/NekolinicLogs-YYYY-MM-DD.log` 日志文件列表和下载，不再是按级别分页的逐条日志表。
 - 工作台待办卡片点击即可进入目标业务详情，前端不再显示领取或处理按钮；进入工作台路由时会重新获取任务列表，SSE 只承担即时刷新信号。
-- 病历编辑器只在业务字段实际变化时触发未保存提示；已关联非草稿处方的病历只读，修正通过 Addendum 追加。
+- 病历草稿仅在当前会话内存中按患者和病历区分。新病历手动保存，已有可编辑病历变更后延迟一秒自动保存；历史或已锁定病历只读，锁定病历通过 Addendum 追加。
+- 药品可售量统一使用 /inventory/drug-summary 跨批次汇总，禁止按批次列表首页推算。过期预留须重新分配并再次核对。退药申请待审核时不入库，通过后才按所选方式上架或报损。
+- 订单、支付、发药与退费完成后使用 invalidateOrders 同步跨页面缓存；纯库存变更使用 invalidateStock。
 
 Remaining engineering backlog should be tracked as separate work items rather than copied into the current interaction contracts: OpenAPI-generated client types, feature-level component extraction, browser E2E coverage, durable object storage for uploaded backgrounds, and production retention/backup policies.

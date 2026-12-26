@@ -1,0 +1,4 @@
+import type { PrescriptionGroup } from './groups';
+
+type PrescriptionItem = { id: string; drug_id: string; group_id?: string | null; role?: 'SINGLE' | 'SOLVENT' | 'ADDITIVE' | null; dose_per_admin?: number | null; snapshot_name: string; snapshot_specification?: string | null; snapshot_unit_price: number; quantity_min_unit: number; usage?: string | null; batch_allocations?: Array<{ batch_id: string; batch_number: string; expire_date: string; quantity_min_unit: number; allocation_type: string }> };
+export type Prescription = { id: string; prescription_no: string; status: string; order_type: string; total_amount: number; created_at?: string; patient_id?: string; patient_name?: string; doctor_id?: string; doctor_name?: string; medical_record_id?: string | null; payment_id?: string | null; payment_status?: string | null; items?: PrescriptionItem[]; groups?: Array<PrescriptionGroup & { items: PrescriptionItem[] }>; cancellation_reason?: string | null };

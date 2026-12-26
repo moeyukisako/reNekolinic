@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePreferences } from '../../stores';
 
 type AppBackgroundProps = {
@@ -23,31 +23,20 @@ export function AppBackground({ className = '' }: AppBackgroundProps) {
   const backgroundBlur = usePreferences((state) => state.backgroundBlur);
   const backgroundOverlayStrength = usePreferences((state) => state.backgroundOverlayStrength);
   const rotationImages = usePreferences((state) => state.backgroundRotationImages);
-  const rotationEnabled = usePreferences((state) => state.backgroundRotationEnabled);
+  const advanceBackground = usePreferences((state) => state.advanceBackground);
   const rotationInterval = usePreferences((state) => state.backgroundRotationInterval);
-  const [rotationIndex, setRotationIndex] = useState(0);
   const [imageFailed, setImageFailed] = useState(false);
-  const validRotationImages = useMemo(() => rotationImages.map(normalizeImageSource).filter(Boolean), [rotationImages]);
-
   const isLoginBackground = className.includes('login-background');
 
   useEffect(() => {
-    setRotationIndex(0);
-  }, [rotationEnabled, validRotationImages.length]);
-
-  useEffect(() => {
-    if (!rotationEnabled || validRotationImages.length < 2) return undefined;
-    const timer = window.setInterval(() => {
-      setRotationIndex((current) => (current + 1) % validRotationImages.length);
-    }, Math.max(rotationInterval, 1) * 60 * 1000);
+    if (isLoginBackground || rotationImages.length < 2) return;
+    const timer = window.setInterval(advanceBackground, rotationInterval * 60_000);
     return () => window.clearInterval(timer);
-  }, [rotationEnabled, rotationInterval, validRotationImages.length]);
+  }, [isLoginBackground, rotationImages, rotationInterval, advanceBackground]);
 
-  const image = normalizeImageSource(
-    rotationEnabled && validRotationImages.length > 0
-      ? validRotationImages[rotationIndex % validRotationImages.length]
-      : backgroundImage || configuredImage || '/backgrounds/default.png',
-  );
+  const image = normalizeImageSource(isLoginBackground
+    ? '/backgrounds/default.png'
+    : backgroundImage || configuredImage || '');
   useEffect(() => setImageFailed(false), [image]);
   const overlayStrength = Math.min(Math.max(backgroundOverlayStrength, 0), 80);
 

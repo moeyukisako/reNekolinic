@@ -1,3 +1,5 @@
+import { invalidateStock } from '../../api/invalidate';
+import { allPages } from '../../api/pages';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Descriptions, Form, Input, InputNumber, List, Modal, Space, Table, Tooltip, Typography, Upload } from 'antd';
@@ -33,7 +35,7 @@ export function PurchasesPage() {
   const client = useQueryClient();
   const list = useQuery<{ items: PurchaseReceipt[]; total: number }>({
     queryKey: ['purchases', search],
-    queryFn: async () => (await api.get('/purchase-receipts', { params: { search: search || undefined, page_size: 100 } })).data,
+    queryFn: ({ signal }) => allPages<PurchaseReceipt>('/purchase-receipts', { search: search || undefined }, signal),
   });
   const items = useMemo(() => {
     const source = [...(list.data?.items || [])].filter((item) =>
@@ -85,7 +87,7 @@ export function PurchasesPage() {
       supplierReturnForm.resetFields();
       void client.invalidateQueries({ queryKey: ['purchases'] });
       void client.invalidateQueries({ queryKey: ['purchase-returns', purchaseId] });
-      void client.invalidateQueries({ queryKey: ['inventory-overview'] });
+      void invalidateStock(client);
     },
     onError: (error: unknown) => {
       const response = (error as { response?: { data?: { error?: { message?: string }; detail?: string } } }).response?.data;

@@ -1,3 +1,4 @@
+import { useStock } from '../pharmacy/useStock';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Form, Input, InputNumber, Modal, Select, Space, Tag, Typography } from 'antd';
@@ -12,7 +13,6 @@ import type { DrugInjectionRole, PrescriptionGroupType, PrescriptionItemRole } f
 type ItemValue = { drug_id: string; dose_per_admin?: number; quantity_min_unit: number; usage?: string; role?: PrescriptionItemRole };
 type GroupValue = { group_type: PrescriptionGroupType; route?: string; frequency?: string; days: number; drip_rate?: number; group_note?: string; items: ItemValue[] };
 type FormValues = { prescription_no: string; usage_summary?: string; groups: GroupValue[] };
-type InventoryRow = { drug_id: string; available_quantity_min: number; reserved_quantity_min?: number; sellable_quantity_min?: number; expire_date: string };
 type DrugRow = { id: string; product_name?: string | null; generic_name: string; specification: string; dosage_form?: string | null; min_unit?: string | null; pinyin_code?: string | null; barcode?: string | null; injection_role?: DrugInjectionRole | null };
 type PrescriptionDraft = {
   id: string;
@@ -135,13 +135,8 @@ export function PrescriptionCreateModal({ patientId, patientName, medicalRecordI
       return next;
     });
   }, []);
-  const inventory = useQuery<{ items: InventoryRow[] }>({ queryKey: ['inventory-overview', 'prescription-select'], queryFn: async () => (await api.get('/inventory/overview', { params: { page_size: 100 } })).data, enabled: open });
-  const stockByDrug = useMemo(() => (inventory.data?.items || []).reduce((map, row) => {
-    const expiry = new Date(`${row.expire_date}T23:59:59`);
-    if (Number.isNaN(expiry.getTime()) || expiry < new Date()) return map;
-    const sellable = Number(row.sellable_quantity_min ?? Math.max(Number(row.available_quantity_min || 0) - Number(row.reserved_quantity_min || 0), 0));
-    return map.set(row.drug_id, (map.get(row.drug_id) || 0) + Math.max(sellable, 0));
-  }, new Map<string, number>()), [inventory.data]);
+  const inventory = useStock(open);
+  const stockByDrug = useMemo(() => new Map(Array.from(inventory.data || [], ([id, row]) => [id, Number(row.sellable_quantity_min)])), [inventory.data]);
   const drugById = seenDrugs;
   const editing = Boolean(prescription?.id);
   const save = useMutation<{ id: string; prescription_no: string }, Error, FormValues>({

@@ -1,3 +1,5 @@
+import { QueryState } from '../../shared/components/QueryState';
+import { allPages } from '../../api/pages';
 import { useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
@@ -8,7 +10,6 @@ import { api, endpoints } from '../../api';
 import { useAuth, useNotifications } from '../../stores';
 import { formatDate } from '../../shared/format';
 import { PageIntro } from '../../shared/components/PageIntro';
-import { EmptyText } from '../../shared/components/EmptyText';
 import type { WorkflowTask } from '../../types/domain';
 
 const labelKey: Record<string, string> = { PAYMENT_REQUIRED: 'taskPaymentRequired', PAYMENT_CONFIRM_PENDING: 'taskPaymentConfirm', DISPENSE_PENDING: 'taskDispense', REFUND_CONFIRM_PENDING: 'taskRefund' };
@@ -22,7 +23,7 @@ export function DashboardPage() {
   const seenOutbox = useRef(new Set<string>());
   const patientsQuery = useQuery({ queryKey: ['dashboard-patients'], queryFn: async () => (await api.get('/patients', { params: { page_size: 1 } })).data });
   const inventoryAlertsQuery = useQuery({ queryKey: ['dashboard-inventory-alerts'], queryFn: async () => (await api.get('/inventory/alerts')).data });
-  const tasksQuery = useQuery({ queryKey: ['workflow-tasks'], queryFn: async () => (await api.get(endpoints.workflow.tasks, { params: { page_size: 100 } })).data, staleTime: 0, refetchOnMount: 'always' });
+  const tasksQuery = useQuery({ queryKey: ['workflow-tasks'], queryFn: ({ signal }) => allPages<WorkflowTask>(endpoints.workflow.tasks, {  }, signal), staleTime: 0, refetchOnMount: 'always' });
   useEffect(() => {
     const token = useAuth.getState().accessToken;
     if (!token) return;
@@ -76,7 +77,7 @@ export function DashboardPage() {
         }
         return;
       case 'DISPENSE_PENDING':
-        navigate(task.aggregate_type === 'retail_order' ? `/retail/${task.aggregate_id}` : `/pharmacy?tab=dispense&prescription_id=${task.aggregate_id}`);
+        navigate(`/pharmacy?tab=dispense&prescription_id=${task.aggregate_id}`);
         return;
       default:
         navigate(task.aggregate_type === 'prescription' ? `/prescriptions/${task.aggregate_id}` : task.aggregate_type === 'retail_order' ? `/retail/${task.aggregate_id}` : '/');
@@ -91,18 +92,18 @@ export function DashboardPage() {
       <Col xs={24} sm={12} xl={6}><Card hoverable onClick={() => navigate('/pharmacy?tab=inventory&filter=alerts')}><Statistic title={t('dashboard.lowStock')} value={inventoryAlertsQuery.data?.total_alert_drug_count || 0} prefix={<Package size={18} />} /></Card></Col>
       <Col xs={24} sm={12} xl={6}><Card hoverable><Statistic title={t('workflow.overdueTasks', { defaultValue: 'Overdue' })} value={overdue.length} prefix={<CreditCard size={18} />} /></Card></Col>
     </Row>
-    <Card className="section-card" title={<Space><Activity size={16} />{t('workflow.tasks', { defaultValue: 'Workflow tasks' })}</Space>} loading={tasksQuery.isLoading}>
-      {!tasksQuery.isError && !tasks.length ? <EmptyText /> : <div className="workflow-task-list">{tasks.map((task) => {
+    <Card className="section-card" title={<Space><Activity size={16} />{t('workflow.tasks', { defaultValue: 'Workflow tasks' })}</Space>}>
+      <QueryState loading={tasksQuery.isLoading} error={tasksQuery.error} empty={!tasks.length}><div className="workflow-task-list">{tasks.map((task) => {
         const overdueTask = task.due_at && new Date(task.due_at).getTime() < Date.now();
         const title = t(`workflow.${labelKey[task.task_type] || 'taskDefault'}`, { defaultValue: task.task_type });
         return <Card key={task.id} size="small" className={overdueTask ? 'workflow-task overdue' : 'workflow-task'} onClick={() => openTask(task)}>
           <Space direction="vertical" size={4} style={{ width: '100%' }}>
-            <Space wrap><Typography.Text strong>{title}</Typography.Text><Tag color={task.status === 'CLAIMED' ? 'processing' : 'gold'}>{task.status === 'CLAIMED' ? t('workflow.taskClaimed', { defaultValue: 'Claimed' }) : task.status}</Tag><Tag color={overdueTask ? 'red' : 'default'}>{t('workflow.waiting', { defaultValue: 'Waiting' })} {formatDate(task.created_at)}</Tag></Space>
+            <Space wrap><Typography.Text strong>{title}</Typography.Text><Tag color={task.status === 'CLAIMED' ? 'processing' : 'gold'}>{task.status === 'CLAIMED' ? t('workflow.taskClaimed', { defaultValue: 'Claimed' }) : t('stock.open')}</Tag><Tag color={overdueTask ? 'red' : 'default'}>{t('workflow.waiting', { defaultValue: 'Waiting' })} {formatDate(task.created_at)}</Tag></Space>
             <Typography.Text>{task.context?.prescription_no || task.context?.order_no || task.context?.refund_no || task.context?.return_no || task.context?.receipt_no || task.aggregate_id}</Typography.Text>
             {task.context?.patient_name && <Typography.Text type="secondary">{task.context.patient_name}</Typography.Text>}
           </Space>
         </Card>;
-      })}</div>}
+      })}</div></QueryState>
     </Card>
   </div>;
 }

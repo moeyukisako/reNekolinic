@@ -1,3 +1,4 @@
+import { allPages } from '../../api/pages';
 import { useQuery } from '@tanstack/react-query';
-import { api } from '../../api';
-export function usePrescriptions(search = '') { return useQuery({ queryKey: ['prescriptions', search], queryFn: async () => (await api.get('/prescriptions', { params: { search: search || undefined, page_size: 50 } })).data }); }
+import type { Prescription } from './types';
+export function usePrescriptions(search = '') { return useQuery({ queryKey: ['prescriptions', search], queryFn: ({ signal }) => allPages<Prescription>('/prescriptions', { search: search || undefined }, signal) }); }

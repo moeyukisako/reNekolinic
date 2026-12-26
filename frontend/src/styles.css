@@ -916,6 +916,16 @@ body {
   overflow-x: auto;
 }
 
+/* The outer audit table owns horizontal scrolling. Ant's nested table
+   margins otherwise clip the first and last rows inside the glass wrapper. */
+.audit-table-shell .audit-detail-table {
+  overflow: visible;
+}
+
+.audit-table-shell .audit-detail-table .ant-table {
+  margin: 0 !important;
+}
+
 .audit-load-sentinel {
   width: 100%;
   height: 1px;
@@ -951,10 +961,8 @@ body {
 }
 
 .audit-change-grid pre {
-  max-height: 320px;
   margin: 8px 0 0;
   padding: 12px;
-  overflow: auto;
   border: 1px solid var(--surface-border);
   border-radius: 6px;
   background: var(--surface-secondary);
@@ -1231,7 +1239,11 @@ body {
   padding: 8px;
   border: 1px solid transparent;
   border-radius: 8px;
-  cursor: pointer;
+}
+
+.background-gallery-item .ant-tag {
+  justify-self: end;
+  margin: 0;
 }
 
 .background-gallery-item.selected {
@@ -1253,6 +1265,7 @@ body {
 }
 
 .background-gallery-item > span:last-child {
+  grid-column: 1 / -1;
   min-width: 0;
   overflow: hidden;
   color: var(--app-text-secondary);

@@ -6,6 +6,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
+from app.shared.drug_search import drug_initials
 from app.api.dependencies import get_database_session, require_permission
 from app.api.schemas.inventory_schemas import DrugClassificationUpdateRequest, DrugCreateRequest, DrugResponse, DrugRetailPriceUpdateRequest, InventoryAdjustmentRequest, InventoryAdjustmentResponse, InventoryAdjustmentReversalRequest, InventoryBatchCreateRequest, InventoryBatchResponse, InventoryTransactionResponse
 from app.api.schemas.operations_schemas import InventoryAlertSummary, InventoryDrugSummary, InventoryOverviewItem
@@ -21,6 +22,8 @@ router = APIRouter(prefix="/inventory", tags=["inventory"])
 @router.post("/drugs", response_model=DrugResponse, status_code=status.HTTP_201_CREATED)
 def create_drug(request: Request, payload: DrugCreateRequest, session: Session = Depends(get_database_session), admin=Depends(require_permission(PERM_SYSTEM_CONFIG))) -> Drug:
     drug = Drug(**payload.model_dump())
+    if not (drug.pinyin_code or '').strip():
+        drug.pinyin_code = drug_initials(drug.generic_name, drug.product_name)
     session.add(drug)
     try:
         session.commit()
@@ -146,7 +149,7 @@ def inventory_overview(drug_id: UUID | None = None, expiring_before: date | None
         query = query.where(Drug.id == drug_id)
     if expiring_before is not None:
         query = query.where(InventoryBatch.expire_date <= expiring_before)
-    ordered = query.order_by(InventoryBatch.expire_date, Drug.generic_name)
+    ordered = query.order_by(InventoryBatch.expire_date, Drug.generic_name, InventoryBatch.id)
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = session.execute(ordered.offset((page - 1) * page_size).limit(page_size)).all()
     items = [{"drug_id": drug.id, "generic_name": drug.generic_name, "product_name": drug.product_name, "batch_id": batch.id, "batch_number": batch.batch_number, "expire_date": batch.expire_date, "available_quantity_min": batch.available_quantity_min, "reserved_quantity_min": batch.reserved_quantity_min or 0, "sellable_quantity_min": batch.available_quantity_min - (batch.reserved_quantity_min or 0), "purchase_price": batch.purchase_price, "retail_price": drug.retail_price} for drug, batch in rows]
@@ -180,6 +183,14 @@ def inventory_drug_summary(
             func.coalesce(func.sum(InventoryBatch.available_quantity_min), 0).label("available_quantity_min"),
             func.coalesce(func.sum(InventoryBatch.reserved_quantity_min), 0).label("reserved_quantity_min"),
             func.count(InventoryBatch.id).label("batch_count"),
+            func.min(InventoryBatch.expire_date).filter(
+                InventoryBatch.available_quantity_min > 0,
+                InventoryBatch.expire_date >= func.current_date(),
+            ).label("next_expiry"),
+            func.count(InventoryBatch.id).filter(
+                InventoryBatch.available_quantity_min > 0,
+                InventoryBatch.expire_date < func.current_date(),
+            ).label("expired_batches"),
         )
         .select_from(Drug)
         .outerjoin(InventoryBatch, InventoryBatch.drug_id == Drug.id)
@@ -225,9 +236,9 @@ def inventory_alerts(
     ).all()
     low_stock_ids = {drug_id for drug_id, quantity in stock_rows if int(quantity) <= low_stock_threshold}
     active_batch_rows = session.execute(
-        select(InventoryBatch.drug_id, InventoryBatch.expire_date).where(InventoryBatch.available_quantity_min > 0)
+        select(InventoryBatch.drug_id, InventoryBatch.expire_date).join(Drug).where(Drug.is_active.is_(True), InventoryBatch.available_quantity_min > 0)
     ).all()
-    today = date.today()
+    today = session.scalar(select(func.current_date()))
     warning_date = today + timedelta(days=days)
     expired_ids = {drug_id for drug_id, expire_date in active_batch_rows if expire_date < today}
     expiring_ids = {drug_id for drug_id, expire_date in active_batch_rows if today <= expire_date <= warning_date}

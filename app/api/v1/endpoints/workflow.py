@@ -56,7 +56,7 @@ def list_tasks(status_filter: list[str] | None = Query(default=None, alias="stat
     query = query.where(WorkflowTask.status.in_(statuses))
     if task_type:
         query = query.where(WorkflowTask.task_type == task_type)
-    query = query.order_by(WorkflowTask.priority.desc(), WorkflowTask.due_at.asc().nullslast(), WorkflowTask.created_at.asc())
+    query = query.order_by(WorkflowTask.priority.desc(), WorkflowTask.due_at.asc().nullslast(), WorkflowTask.created_at.asc(), WorkflowTask.id.asc())
     total = session.scalar(select(func.count()).select_from(query.subquery())) or 0
     rows = session.scalars(query.offset((page - 1) * page_size).limit(page_size)).all()
     return PageResponse(items=[_response(session, row) for row in rows], total=total, page=page, page_size=page_size)
